@@ -1,0 +1,248 @@
+/* ── 색상: 블로그와 같은 기본 변수 + 타일 색 ── */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #16181c);
+  --surface: light-dark(#f4f5f7, #21242a);
+  --text: light-dark(#1f2328, #e3e5e8);
+  --muted: light-dark(#59616b, #a3aab4);
+  --border: light-dark(#dde1e6, #363b43);
+  --accent: light-dark(#0b57d0, #8ab4f8);
+  --font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+
+  --board-bg: light-dark(#bbada0, #2a2e35);
+  --cell-bg: light-dark(#cdc1b4, #343941);
+  --overlay-bg: light-dark(rgb(255 255 255 / 0.75), rgb(22 24 28 / 0.8));
+
+  /* 타일 배경: 원작 베이지 → 주황 → 노랑 계열 */
+  --tile-2: light-dark(#eee4da, #3a3f47);
+  --tile-4: light-dark(#ede0c8, #4a4a44);
+  --tile-8: light-dark(#f2b179, #b9773f);
+  --tile-16: light-dark(#f59563, #b05c35);
+  --tile-32: light-dark(#f67c5f, #b65538);
+  --tile-64: light-dark(#f65e3b, #b4452a);
+  --tile-128: light-dark(#edcf72, #a88b2f);
+  --tile-256: light-dark(#edcc61, #aa8b2c);
+  --tile-512: light-dark(#edc850, #ad8d29);
+  --tile-1024: light-dark(#edc53f, #b39226);
+  --tile-2048: light-dark(#edc22e, #c9a227);
+  --tile-super: light-dark(#3c3a32, #0f1114);
+
+  /* 타일 글자: 대비 4.5:1 이상이 되도록 타일마다 어두운 글자 또는 흰 글자를 고른다 */
+  --ink-dark: light-dark(#1f2328, #16181c);
+  --tile-2-text: light-dark(#1f2328, #e3e5e8);
+  --tile-4-text: light-dark(#1f2328, #e3e5e8);
+  --tile-8-text: var(--ink-dark);
+  --tile-16-text: light-dark(#1f2328, #ffffff);
+  --tile-32-text: light-dark(#1f2328, #ffffff);
+  --tile-64-text: light-dark(#1f2328, #ffffff);
+  --tile-high-text: var(--ink-dark);
+  --tile-super-text: #ffffff;
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+/* ── 기본 ── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.5 var(--font);
+  word-break: keep-all;
+}
+
+.game {
+  /* 보드 위아래 요소(헤더·안내·도움말·여백)의 높이. 보드가 화면 높이 안에 들어오게 뺀다 */
+  --chrome: 200px;
+  width: min(92vw, 480px, 70vh, calc(100vh - var(--chrome)));
+  width: min(92vw, 480px, 70vh, calc(100dvh - var(--chrome)));
+  min-width: 180px;
+  margin: 0 auto;
+  padding: 16px 0 24px;
+}
+
+/* ── 헤더 ── */
+.game-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1;
+}
+
+.scores { display: flex; gap: 8px; }
+
+.score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 64px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.score-label { font-size: 0.75rem; color: var(--muted); }
+.score-value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.game-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.intro-text { margin: 0; color: var(--muted); }
+
+.btn {
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:hover { filter: brightness(1.1); }
+
+.btn:focus-visible,
+.board:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── 보드 ── */
+.board-wrap { position: relative; }
+
+.board {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 3cqi;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 3cqi;
+  border-radius: 8px;
+  background: var(--board-bg);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--cell-bg);
+  font-weight: 700;
+  font-size: 11cqi;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cell.digits-3 { font-size: 9cqi; }
+.cell.digits-4 { font-size: 7cqi; }
+.cell.digits-5 { font-size: 5.5cqi; }
+
+.tile-2 { background: var(--tile-2); color: var(--tile-2-text); }
+.tile-4 { background: var(--tile-4); color: var(--tile-4-text); }
+.tile-8 { background: var(--tile-8); color: var(--tile-8-text); }
+.tile-16 { background: var(--tile-16); color: var(--tile-16-text); }
+.tile-32 { background: var(--tile-32); color: var(--tile-32-text); }
+.tile-64 { background: var(--tile-64); color: var(--tile-64-text); }
+.tile-128 { background: var(--tile-128); color: var(--tile-high-text); }
+.tile-256 { background: var(--tile-256); color: var(--tile-high-text); }
+.tile-512 { background: var(--tile-512); color: var(--tile-high-text); }
+.tile-1024 { background: var(--tile-1024); color: var(--tile-high-text); }
+.tile-2048 { background: var(--tile-2048); color: var(--tile-high-text); }
+.tile-super { background: var(--tile-super); color: var(--tile-super-text); }
+
+/* ── 애니메이션 ── */
+.tile-new { animation: appear 150ms ease-out; }
+.tile-merged { animation: pop 150ms ease-out; }
+
+@keyframes appear {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-new, .tile-merged { animation: none; }
+}
+
+/* ── 안내 오버레이 ── */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  border-radius: 8px;
+  background: var(--overlay-bg);
+}
+
+.overlay[hidden] { display: none; }
+
+.overlay-message {
+  margin: 0;
+  font-size: clamp(1.5rem, 7vw, 2.25rem);
+  font-weight: 700;
+}
+
+.overlay-buttons { display: flex; gap: 8px; }
+
+.help {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* 화면에는 보이지 않고 화면 낭독기만 읽는 요소 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 높이가 낮은 화면(작은 iframe 등): 여백과 글자를 줄여 보드 자리를 넓힌다 */
+@media (max-height: 520px) {
+  .game { --chrome: 140px; padding: 6px 0 6px; }
+  .title { font-size: 1.75rem; }
+  .score-box { padding: 2px 10px; }
+  .score-value { font-size: 1rem; }
+  .game-intro { margin: 6px 0; }
+  .intro-text { font-size: 0.875rem; }
+  .btn { padding: 4px 10px; }
+  .help { margin-top: 4px; font-size: 0.75rem; }
+}
