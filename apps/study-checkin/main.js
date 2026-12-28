@@ -3,7 +3,9 @@
 import { ENDPOINT } from './config.js';
 import { cleanId, DEFAULT_START_TIME, idProblem, passwordProblem, readInvite, START_TIMES } from './account.js';
 import { createApi } from './api.js';
-import { createDayLookup, monthWeeks, planBlock, shiftMonth, shortNames } from './calendar.js';
+import {
+  createDayLookup, DAYS_SHOWN, dayRange, monthWeeks, planBlock, relativeDay, shiftMonth, shortNames,
+} from './calendar.js';
 import { createDemoFetch, DEMO_INVITE, DEMO_NAME, DEMO_PASSWORD } from './demo.js';
 import { addDays, summarize } from './logic.js';
 import { createMemoryStorage, createSessionStore } from './session.js';
@@ -13,14 +15,13 @@ const MOVE_DELAY_MS = 600; // 기록 결과를 읽을 시간
 const REFRESH_GAP_MS = 30000;
 const MEET_PREFIX = 'https://meet.google.com/';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-// 색만으로 구분하지 않도록 상태마다 기호를 함께 쓴다
+// 기호는 이름과 상태를 다 적을 수 없는 좁은 월 보기에서만 쓴다
 const STATES = {
   ok: { symbol: '✓', label: '입장' },
   late: { symbol: '!', label: '지각' },
-  planned: { symbol: '○', label: '예정' },
+  planned: { symbol: '○', label: '참여예정' },
   off: { symbol: '–', label: '휴무' },
   absent: { symbol: '✕', label: '불참' },
-  undecided: { symbol: '·', label: '미정' },
 };
 
 const params = new URLSearchParams(location.search);
@@ -42,8 +43,10 @@ const signupConfirm = $('signup-confirm');
 const signupInvite = $('signup-invite');
 const rememberBoxes = [$('login-remember'), $('signup-remember')]; // 두 화면이 같은 선택을 쓴다
 const startSelect = $('start-time');
-const monthBody = $('month-body');
+const daysBody = $('days-body');
+const dayDialog = $('day-dialog');
 const planButtons = [...$('plan').querySelectorAll('button')];
+const viewButtons = [...$('view-switch').querySelectorAll('button')];
 const statusEl = $('status');
 const meetFirst = $('meet-first');
 const meetLink = $('meet-link');
@@ -76,13 +79,15 @@ let idCheck = null; // 중복 확인 결과 { text, kind }
 let notice = null; // { text, kind: 'info' | 'ok' | 'error' }
 let pending = null; // 입장 요청 하나의 상태 { slow, autoMove }
 let uncertain = false; // 직전 입장 요청이 기록됐는지 모름
+let refused = false; // 직전 입장 요청을 서버가 거절함
 let loading = false;
 let loadError = '';
-let shownMonth = ''; // 비어 있으면 이번 달
-let chosenDate = ''; // 비어 있으면 오늘
-let focusDate = ''; // 달력에서 방향키로 옮긴 위치
+let calendarView = 'days'; // 'days'(4일) | 'month'
+let shownDate = ''; // 4일 보기의 첫날이자 월 보기의 달. 비어 있으면 오늘
+let focusDate = ''; // 달력에서 방향키로 옮기거나 누른 위치
+let openDate = ''; // 선택 창을 연 날짜. 비어 있으면 닫힘
 let savingPlan = false;
-let planNotice = null;
+let planNotice = null; // 선택 창의 안내. 창이 닫혀 있으면 입장 버튼 아래에 보인다
 let savingStart = false;
 let startUncertain = false; // 직전 시작 시간 저장이 됐는지 모름
 let needsReload = false; // 겹친 요청이 모두 끝나면 현황을 다시 받는다
@@ -141,9 +146,11 @@ function endSession() {
   loading = false;
   loadError = '';
   uncertain = false;
-  shownMonth = '';
-  chosenDate = '';
+  refused = false;
+  calendarView = 'days';
+  shownDate = '';
   focusDate = '';
+  openDate = '';
   planNotice = null;
   needsReload = false;
   startUncertain = false;
@@ -251,6 +258,7 @@ function statusLines(view) {
   else if (savingStart) lines.push({ text: '저장하고 있습니다.', kind: 'info' });
   else if (loading && !data) lines.push({ text: '불러오는 중…', kind: 'info' });
   if (loadError) lines.push({ text: loadError, kind: 'info' });
+  if (planNotice && !openDate) lines.push(planNotice);
   return lines;
 }
 
@@ -264,6 +272,7 @@ function renderStatus(node, lines) {
 
 function renderMeetLinks(view) {
   const url = view === 'setup' ? '' : meetUrl();
+  // 평소에는 입장 버튼만 보이고, 버튼으로 들어갈 수 없을 때만 링크를 보인다
   const emphasize = view === 'home' && url !== '' && (Boolean(pending?.slow) || uncertain);
   for (const link of [meetFirst, meetLink]) {
     if (url) link.href = url;
@@ -271,31 +280,47 @@ function renderMeetLinks(view) {
   }
   meetFirst.hidden = !emphasize;
   meetFirst.textContent = pending ? '미트 먼저 열기' : '미트 열기';
-  $('meet-line').hidden = !url;
+  $('meet-line').hidden = !url || emphasize || (view === 'home' && !loadError && !(refused && !myEntry()));
   $('reload').hidden = !loadError || view !== 'home';
   $('actions').hidden = meetFirst.hidden && $('reload').hidden;
 }
 
-// ── 달력과 선택한 날 ──
-const selectedDate = () => chosenDate || data.today;
-const currentMonth = () => shownMonth || data.today.slice(0, 7);
+// ── 달력 ──
+const firstDate = () => shownDate || data.today;
+const firstMonth = () => firstDate().slice(0, 7);
 
 const isHoliday = (date) => data.holidays.some((h) => h.date === date && !h.memberId);
+const dayLabel = ({ status, time }) => `${STATES[status].label}${time && ` ${time}`}`;
+
+function periodTitle(dates) {
+  const [year, month, day] = dates[0].split('-').map(Number);
+  if (calendarView === 'month') return `${year}년 ${month}월`;
+  const [, lastMonth, lastDay] = dates.at(-1).split('-').map(Number);
+  const yearText = dates[0].slice(0, 4) === data.today.slice(0, 4) ? '' : `${year}년 `;
+  return `${yearText}${month}월 ${day}일 – ${lastMonth === month ? '' : `${lastMonth}월 `}${lastDay}일`;
+}
 
 let drawn = []; // 마지막으로 그린 달력의 조건. 같으면 다시 그리지 않는다
 
 function renderCalendar(dayStates) {
-  const month = currentMonth();
-  const focusable = [focusDate, selectedDate()].find((date) => date.startsWith(month)) ?? `${month}-01`;
-  const next = [data, month, selectedDate(), focusable];
+  const isMonth = calendarView === 'month';
+  const weeks = isMonth ? monthWeeks(firstMonth()) : [dayRange(firstDate())];
+  const dates = weeks.flat().filter(Boolean);
+  const focusable = [focusDate, data.today].find((date) => dates.includes(date)) ?? dates[0];
+  const next = [data, calendarView, dates[0], focusable];
   if (next.every((value, i) => value === drawn[i])) return;
   drawn = next;
 
-  const [year, number] = month.split('-').map(Number);
-  $('month-title').textContent = `${year}년 ${number}월`;
+  $('calendar').classList.toggle('is-month', isMonth);
+  $('weekday-row').hidden = !isMonth;
+  $('period-title').textContent = periodTitle(dates);
+  $('prev').setAttribute('aria-label', isMonth ? '이전 달' : `이전 ${DAYS_SHOWN}일`);
+  $('next').setAttribute('aria-label', isMonth ? '다음 달' : `다음 ${DAYS_SHOWN}일`);
+  for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === calendarView));
+
   const names = shortNames(data.members);
-  const focused = monthBody.contains(document.activeElement) ? document.activeElement.dataset.date : '';
-  monthBody.replaceChildren(...monthWeeks(month).map((week) => {
+  const focused = daysBody.contains(document.activeElement) ? document.activeElement.dataset.date : '';
+  daysBody.replaceChildren(...weeks.map((week) => {
     const row = el('tr');
     row.append(...week.map((date) => {
       const cell = el('td');
@@ -311,52 +336,61 @@ function renderCalendar(dayStates) {
   $('short-names').textContent = numbered.map((m) => `${names.get(m.id)} = ${m.name}`).join(', ');
 }
 
-const dayButtonOf = (date) => monthBody.querySelector(`[data-date="${date}"]`);
+const dayButtonOf = (date) => daysBody.querySelector(`[data-date="${date}"]`);
 
 function dayButton(date, people, names, focusable) {
-  const marked = people.filter((p) => STATES[p.status]);
+  const isMonth = calendarView === 'month';
+  const relative = relativeDay(date, data.today);
   const button = el('button', 'day-btn');
   button.type = 'button';
   button.dataset.date = date;
   button.tabIndex = focusable ? 0 : -1;
-  button.setAttribute('aria-pressed', String(date === selectedDate()));
+  button.setAttribute('aria-haspopup', 'dialog');
   if (date === data.today) button.setAttribute('aria-current', 'date');
   button.setAttribute('aria-label', [
     longDate(date),
-    ...(date === data.today ? ['오늘'] : []),
+    ...(relative ? [relative] : []),
     ...(isHoliday(date) ? ['공휴일'] : []),
-    ...marked.map((p) => `${p.name} ${STATES[p.status].label}`),
+    ...people.map((p) => `${p.name} ${dayLabel(p)}`),
   ].join(', '));
 
+  if (!isMonth) button.append(el('span', 'weekday', [weekday(date), relative].filter(Boolean).join(' · ')));
   button.append(el('span', 'day-number', String(Number(date.slice(8)))));
   if (isHoliday(date)) button.append(el('span', 'holiday-mark', '공휴일'));
   const chips = el('span', 'chips');
-  chips.append(...marked.map((person) => {
-    const chip = el('span', `chip state-${person.status}`, STATES[person.status].symbol);
-    chip.append(el('span', 'full-name', person.name), el('span', 'short-name', names.get(person.id)));
+  chips.append(...people.map((person) => {
+    const { symbol, label } = STATES[person.status];
+    const chip = el('span', `chip state-${person.status}`);
+    const full = el('span', 'chip-full', `${person.name}: `);
+    full.append(el('span', 'chip-state', isMonth ? label : dayLabel(person)));
+    chip.append(full);
+    if (isMonth) chip.append(el('span', 'chip-short', symbol + names.get(person.id)));
     return chip;
   }));
   button.append(chips);
   return button;
 }
 
-function dayLabel({ status, time }) {
-  if (time) return `${time.slice(0, 5)} ${STATES[status].label}`;
-  return STATES[status]?.label ?? '기록 없음';
-}
-
+// ── 선택 창 ──
 const PLAN_HINTS = {
-  '': () => '선택한 버튼을 다시 누르면 미정으로 돌아갑니다. 휴무로 표시해도 주 필수 횟수는 줄지 않습니다.',
-  far: () => `일정은 ${data.settings.planDays}일 뒤까지만 바꿀 수 있습니다.`,
+  '': () => '표시는 선택입니다. 휴무로 표시해도 주 필수 횟수는 줄지 않습니다.',
+  past: () => '지난 날의 일정은 바꿀 수 없습니다.',
+  outside: () => '참여 기간이 아니어서 일정을 표시할 수 없습니다.',
+  far: () => `일정은 ${data.settings.planDays}일 뒤까지만 표시할 수 있습니다.`,
   started: () => '시작 시각이 지나 오늘 일정은 바꿀 수 없습니다.',
   entered: () => '이미 입장해 오늘 일정은 바꿀 수 없습니다.',
 };
 
 const myPlan = (date) => data.plans.find((p) => p.date === date && p.memberId === data.me)?.status ?? '';
 
-function renderDay(dayStates) {
-  const date = selectedDate();
-  $('day-title').textContent = date === data.today ? `오늘, ${longDate(date)}` : longDate(date);
+function renderDialog(dayStates) {
+  if (!openDate) {
+    if (dayDialog.open) dayDialog.close();
+    return;
+  }
+  const date = openDate;
+  const relative = relativeDay(date, data.today);
+  $('day-title').textContent = relative ? `${relative}, ${longDate(date)}` : longDate(date);
 
   // 멤버를 적은 공휴일 줄은 그 멤버의 필수 횟수만 줄인다
   const reduced = data.holidays.filter((h) => h.date === date && h.memberId)
@@ -368,40 +402,63 @@ function renderDay(dayStates) {
   $('day-note').hidden = notes.length === 0;
   $('day-note').textContent = notes.join(' · ');
 
+  const block = planBlock(myself(), date, data);
   const rows = dayStates(date).map((person) => {
-    const row = el('li', 'day-row');
-    row.classList.toggle('is-me', person.id === data.me);
-    row.append(
-      el('span', 'row-name', person.name),
-      el('span', 'start', person.startTime ? `${person.startTime} 시작` : '시작 시간 정하는 중'),
-      el('span', `state-${person.status}`, dayLabel(person)),
-    );
+    const row = el('li', '', `${person.name}: `);
+    row.append(el('span', `state-${person.status}`, dayLabel(person)));
     return row;
   });
-  $('day-list').replaceChildren(...(rows.length ? rows : [el('li', 'start', '참여 중인 멤버가 없습니다')]));
+  if (!rows.length && block) rows.push(el('li', 'empty', '기록이 없습니다'));
+  $('day-list').hidden = rows.length === 0;
+  $('day-list').replaceChildren(...rows);
 
-  const block = planBlock(myself(), date, data);
+  const chosen = myPlan(date);
   $('plan').hidden = block !== '';
+  $('plan-clear').hidden = chosen === '';
   for (const button of planButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.status === myPlan(date)));
+    const { status } = button.dataset;
+    if (status) button.setAttribute('aria-pressed', String(status === chosen));
     // disabled로 바꾸면 키보드 포커스를 잃으므로 상태만 알리고 누름은 savePlan에서 막는다
     button.setAttribute('aria-disabled', String(savingPlan || pending !== null));
   }
-  $('plan-hint').textContent = PLAN_HINTS[block]?.() ?? '';
+  let hint = PLAN_HINTS[block]?.() ?? '';
+  if (pending?.slow) hint = '입장 확인이 늦어지고 있습니다. 창을 닫으면 미트를 먼저 열 수 있습니다.';
+  else if (pending && !block) hint = '입장을 기록하는 중입니다. 끝나면 바꿀 수 있습니다.';
+  $('plan-hint').textContent = hint;
   renderStatus($('plan-status'), planNotice ? [planNotice] : []);
+
+  if (!dayDialog.open) dayDialog.showModal();
+  // 다시 받은 현황 때문에 누르던 버튼이 사라졌으면 포커스를 창 안에 남긴다
+  else if (document.activeElement?.closest('[hidden]')) $('day-title').focus();
+}
+
+function openDay(date) {
+  openDate = date;
+  focusDate = date;
+  if (!savingPlan) planNotice = null;
+  render();
+}
+
+function closeDay() {
+  const date = openDate;
+  openDate = '';
+  if (!savingPlan) planNotice = null;
+  render();
+  (dayButtonOf(date) ?? daysBody.querySelector('[tabindex="0"]'))?.focus();
 }
 
 function renderPanels(view) {
   const visible = view === 'home' && data !== null;
   $('panels').hidden = !visible;
   $('warnings').hidden = !visible || data.warnings.length === 0;
+  if (!visible) openDate = '';
+  const dayStates = visible ? createDayLookup(data) : null;
+  if (visible) renderCalendar(dayStates);
+  renderDialog(dayStates);
   if (!visible) return;
 
-  const dayStates = createDayLookup(data);
-  renderCalendar(dayStates);
-  renderDay(dayStates);
-
   const people = summarize(data);
+  $('week-title').textContent = weekTitle(people.find((p) => p.id === data.me));
   // 다시 그려도 펼쳐 둔 내역은 유지한다
   const list = $('week-list');
   const opened = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.id));
@@ -409,6 +466,11 @@ function renderPanels(view) {
     .map((person) => weekRow(person, opened.has(person.id))));
 
   $('warning-list').replaceChildren(...data.warnings.map((text) => el('li', '', text)));
+}
+
+function weekTitle({ active, week, balance }) {
+  const count = active ? `이번 주 ${week.count}/${week.required}회` : '이번 주';
+  return `${count} · ${balance < 0 ? `미리 낸 금액 ${won(-balance)}` : `벌금 ${won(balance)}`}`;
 }
 
 function weekRow(person, open) {
@@ -659,46 +721,66 @@ function settle() {
 
 // ── 일정 변경 ──
 async function savePlan(status) {
-  if (savingPlan || pending) return;
-  const date = selectedDate();
+  if (savingPlan || pending || !openDate) return;
+  const date = openDate;
   const seq = ++requestSeq;
   savingPlan = true;
   planNotice = { text: '저장하고 있습니다.', kind: 'info' };
+  let saved = false;
   render();
   try {
     // 저장했다는 응답을 받은 뒤에만 바뀐 상태를 보여 준다
-    const { plan, data: next } = await api.plan(session.token, date, status);
+    const { data: next } = await api.plan(session.token, date, status);
     applyData(next, seq);
-    const label = { 참석: '참석 예정으로 저장했습니다.', 휴무: '휴무로 저장했습니다.' }[plan.status] ?? '미정으로 되돌렸습니다.';
-    planNotice = { text: `${longDate(date)} ${label}`, kind: 'ok' };
+    planNotice = null;
+    saved = true;
   } catch (error) {
     if (error.code === 'AUTH_REQUIRED') {
       // 입장을 기록하는 중이면 그 요청도 같은 답을 받으므로 거기서 처리한다
       if (!pending) expireSession(`저장되지 않았습니다. ${error.message}`);
-    } else if (error.rejected) {
-      planNotice = { text: `저장되지 않았습니다. ${error.message}`, kind: 'error' };
-      needsReload = true;
     } else {
-      planNotice = { text: `${longDate(date)} 일정이 저장되지 않았을 수 있습니다. 달력을 확인하고 다시 눌러 주세요.`, kind: 'error' };
+      planNotice = {
+        text: error.rejected
+          ? `${longDate(date)} 일정이 저장되지 않았습니다. ${error.message}`
+          : `${longDate(date)} 일정이 저장되지 않았을 수 있습니다. ${error.message} 표시를 확인하고 다시 눌러 주세요.`,
+        kind: 'error',
+      };
       needsReload = true;
     }
   }
   savingPlan = false;
-  render();
+  // 기다리는 사이 창을 닫았거나 다른 날을 열었으면 그대로 둔다
+  if (saved && openDate === date) closeDay();
+  else render();
+  if (!session) nameInput.focus();
   settle();
 }
 
-function chooseDate(date) {
-  chosenDate = date === data.today ? '' : date;
-  focusDate = date;
-  if (!savingPlan) planNotice = null;
+// ── 달력 이동 ──
+function showFrom(date) {
+  shownDate = date === data.today ? '' : date;
+}
+
+function showMonth(month) {
+  showFrom(data.today.startsWith(month) ? data.today : `${month}-01`);
+}
+
+function movePeriod(count) {
+  if (calendarView === 'month') showMonth(shiftMonth(firstMonth(), count));
+  else showFrom(addDays(firstDate(), count * DAYS_SHOWN));
+  focusDate = '';
   render();
 }
 
-function moveMonth(count) {
-  shownMonth = shiftMonth(currentMonth(), count);
-  focusDate = '';
+function moveFocus(date) {
+  if (calendarView === 'month') {
+    if (!date.startsWith(firstMonth())) showMonth(date.slice(0, 7));
+  } else if (!dayRange(firstDate()).includes(date)) {
+    showFrom(addDays(firstDate(), date < firstDate() ? -DAYS_SHOWN : DAYS_SHOWN));
+  }
+  focusDate = date;
   render();
+  dayButtonOf(date).focus();
 }
 
 // ── 입장 ──
@@ -715,6 +797,7 @@ async function enter() {
   const startedAt = performance.now();
   pending = attempt;
   uncertain = false;
+  refused = false;
   notice = { text: '입장을 기록하고 있습니다.', kind: 'info' };
   render();
   const slowTimer = setTimeout(() => {
@@ -745,6 +828,7 @@ async function enter() {
     if (error.code === 'AUTH_REQUIRED') {
       expireSession(`기록되지 않았습니다. ${error.message}`);
     } else if (error.rejected) {
+      refused = true;
       notice = { text: `기록되지 않았습니다. ${error.message}`, kind: 'error' };
       if (error.code === 'NEED_START_TIME') needsReload = true;
     } else {
@@ -844,32 +928,59 @@ $('logout').addEventListener('click', () => {
   nameInput.focus();
 });
 
-$('prev-month').addEventListener('click', () => moveMonth(-1));
-$('next-month').addEventListener('click', () => moveMonth(1));
+$('prev').addEventListener('click', () => movePeriod(-1));
+$('next').addEventListener('click', () => movePeriod(1));
 
-monthBody.addEventListener('click', (event) => {
-  const button = event.target.closest('.day-btn');
-  if (button) chooseDate(button.dataset.date);
+$('go-today').addEventListener('click', () => {
+  shownDate = '';
+  focusDate = '';
+  render();
 });
 
-const KEY_DAYS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+for (const button of viewButtons) {
+  button.addEventListener('click', () => {
+    calendarView = button.dataset.view;
+    render();
+  });
+}
 
-monthBody.addEventListener('keydown', (event) => {
+daysBody.addEventListener('click', (event) => {
+  const button = event.target.closest('.day-btn');
+  if (button) openDay(button.dataset.date);
+});
+
+const KEY_DAYS = {
+  days: { ArrowLeft: -1, ArrowRight: 1 },
+  month: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 },
+};
+
+daysBody.addEventListener('keydown', (event) => {
   const { date } = event.target.dataset;
-  if (!date || !KEY_DAYS[event.key] || event.altKey || event.ctrlKey || event.metaKey) return;
+  const days = KEY_DAYS[calendarView][event.key];
+  if (!date || !days || event.altKey || event.ctrlKey || event.metaKey) return;
   event.preventDefault();
-  focusDate = addDays(date, KEY_DAYS[event.key]);
-  shownMonth = focusDate.slice(0, 7);
-  render();
-  dayButtonOf(focusDate).focus();
+  moveFocus(addDays(date, days));
 });
 
 for (const button of planButtons) {
-  button.addEventListener('click', () => {
-    const { status } = button.dataset;
-    savePlan(status === myPlan(selectedDate()) ? '' : status);
-  });
+  button.addEventListener('click', () => savePlan(button.dataset.status));
 }
+
+$('day-close').addEventListener('click', closeDay);
+
+// Esc로 닫은 경우. 화면에서 닫았으면 openDate가 이미 비어 있다
+dayDialog.addEventListener('close', () => {
+  if (openDate && !dayDialog.open) closeDay();
+  // 로그인이 풀려 닫혔으면 돌아갈 날짜 칸이 없다
+  else if (!session) nameInput.focus();
+});
+
+// 창 안에서 누른 채 밖으로 끌고 나간 것은 바깥을 누른 것으로 보지 않는다
+let pressedOutside = false;
+dayDialog.addEventListener('pointerdown', (event) => { pressedOutside = event.target === dayDialog; });
+dayDialog.addEventListener('click', (event) => {
+  if (event.target === dayDialog && pressedOutside) closeDay();
+});
 
 $('reload').addEventListener('click', () => load());
 

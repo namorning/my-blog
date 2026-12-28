@@ -553,7 +553,7 @@ describe('시작 시간', () => {
     assert.deepEqual(data.warnings, []);
     assert.equal(data.members.length, 3);
     assert.deepEqual(summarize(data).map((p) => p.id), ['m1', 'm2']);
-    assert.equal(createDayLookup(data)(data.today).at(-1).status, 'undecided');
+    assert.deepEqual(createDayLookup(data)(data.today), []);
   });
 });
 

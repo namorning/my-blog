@@ -90,7 +90,7 @@ export function createApi({ endpoint, fetch, timeoutMs = TIMEOUT_MS }) {
     setStartTime: (token, startTime) => request({ action: 'setStartTime', token, startTime }),
     status: (token) => request({ action: 'status', token }),
     checkin: (token) => request({ action: 'checkin', token }),
-    // status: '참석' | '휴무' | ''(미정)
+    // status: '참석' | '휴무' | ''(표시 지우기)
     plan: (token, date, status) => request({ action: 'plan', token, date, status }),
   };
 }

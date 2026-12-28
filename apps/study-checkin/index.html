@@ -121,37 +121,52 @@
     </p>
 
     <div class="panels" id="panels" hidden>
-      <section class="calendar" aria-labelledby="month-title">
-        <div class="month-bar">
-          <button type="button" class="btn btn-plain" id="prev-month" aria-label="이전 달">‹</button>
-          <h2 class="section-title" id="month-title" aria-live="polite"></h2>
-          <button type="button" class="btn btn-plain" id="next-month" aria-label="다음 달">›</button>
+      <section class="calendar" id="calendar" aria-labelledby="period-title">
+        <div class="calendar-bar">
+          <button type="button" class="btn btn-plain" id="prev">‹</button>
+          <button type="button" class="btn btn-plain" id="next">›</button>
+          <h2 class="section-title" id="period-title" aria-live="polite"></h2>
+          <button type="button" class="btn btn-plain" id="go-today">오늘</button>
+          <div class="view-switch" id="view-switch" role="group" aria-label="달력 보기">
+            <button type="button" class="btn btn-plain" data-view="days">4일</button>
+            <button type="button" class="btn btn-plain" data-view="month">월</button>
+          </div>
         </div>
-        <table class="month" role="grid" aria-labelledby="month-title">
-          <thead>
+        <table class="days" role="grid" aria-labelledby="period-title">
+          <thead id="weekday-row">
             <tr><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th><th scope="col">토</th><th scope="col">일</th></tr>
           </thead>
-          <tbody id="month-body"></tbody>
+          <tbody id="days-body"></tbody>
         </table>
-        <ul class="legend" id="legend" aria-label="기호 설명"></ul>
-        <p class="short-names" id="short-names" hidden></p>
+        <div class="compact-help">
+          <ul class="legend" id="legend" aria-label="기호 설명"></ul>
+          <p class="short-names" id="short-names" hidden></p>
+        </div>
       </section>
-      <section class="day" aria-labelledby="day-title">
-        <h2 class="section-title" id="day-title"></h2>
+      <details class="week">
+        <summary><h2 class="section-title" id="week-title"></h2></summary>
+        <ul class="rows" id="week-list"></ul>
+      </details>
+    </div>
+
+    <dialog class="day-dialog" id="day-dialog" aria-labelledby="day-title">
+      <!-- 바깥을 눌렀는지 구분하려고 안쪽을 한 겹 감싼다 -->
+      <div class="dialog-body">
+        <div class="dialog-head">
+          <h2 class="section-title" id="day-title" tabindex="-1" autofocus></h2>
+          <button type="button" class="link-btn" id="day-close">닫기</button>
+        </div>
         <p class="day-note" id="day-note" hidden></p>
         <ul class="rows" id="day-list"></ul>
         <div class="plan" id="plan" role="group" aria-label="내 일정" hidden>
-          <button type="button" class="btn btn-plain" data-status="참석">참석 예정</button>
+          <button type="button" class="btn btn-plain" data-status="참석">참여예정</button>
           <button type="button" class="btn btn-plain" data-status="휴무">휴무</button>
+          <button type="button" class="link-btn" id="plan-clear" data-status="">표시 지우기</button>
         </div>
         <p class="hint" id="plan-hint"></p>
         <div class="status" id="plan-status" aria-live="polite"></div>
-      </section>
-      <section class="week" aria-labelledby="week-title">
-        <h2 class="section-title" id="week-title">이번 주 / 벌금</h2>
-        <ul class="rows" id="week-list"></ul>
-      </section>
-    </div>
+      </div>
+    </dialog>
 
     <section class="warnings" id="warnings" aria-label="시트 확인 필요" hidden>
       <ul id="warning-list"></ul>

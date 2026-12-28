@@ -1,7 +1,7 @@
-// 달력 상태와 월 계산 테스트(node:test)
+// 달력 상태와 기간 계산 테스트(node:test)
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDayLookup, monthWeeks, planBlock, shiftMonth, shortNames } from '../calendar.js';
+import { createDayLookup, dayRange, monthWeeks, planBlock, relativeDay, shiftMonth, shortNames } from '../calendar.js';
 
 const A = { id: 'm1', name: 'A', startTime: '20:00', from: '2026-12-21', to: '' };
 const TODAY = '2026-12-28';
@@ -23,6 +23,28 @@ function makeData(overrides = {}) {
     ...overrides,
   };
 }
+
+describe('dayRange', () => {
+  for (const [start, expected] of [
+    ['2026-12-28', ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']],
+    ['2026-12-30', ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']],
+    ['2027-02-27', ['2027-02-27', '2027-02-28', '2027-03-01', '2027-03-02']],
+    ['2028-02-28', ['2028-02-28', '2028-02-29', '2028-03-01', '2028-03-02']], // 윤년
+  ]) {
+    test(`${start}부터 4일`, () => assert.deepEqual(dayRange(start), expected));
+  }
+});
+
+describe('relativeDay', () => {
+  const names = (today) => dayRange(today).map((date) => relativeDay(date, today));
+  for (const today of ['2026-12-28', '2026-12-30', '2027-01-29']) {
+    test(`${today}부터 오늘, 내일, 모레, 글피`, () => assert.deepEqual(names(today), ['오늘', '내일', '모레', '글피']));
+  }
+  test('어제와 4일 뒤에는 이름이 없다', () => {
+    assert.equal(relativeDay('2026-12-31', '2027-01-01'), '');
+    assert.equal(relativeDay('2027-01-05', '2027-01-01'), '');
+  });
+});
 
 describe('shiftMonth', () => {
   for (const [month, count, expected] of [
@@ -65,26 +87,31 @@ describe('달력 상태', () => {
     ['오늘 휴무', TODAY, { plans: [plan(TODAY, '휴무')] }, 'off'],
     ['앞날 휴무', FUTURE, { plans: [plan(FUTURE, '휴무')] }, 'off'],
     ['어제부터 불참', '2026-12-27', { plans: [plan('2026-12-27', '참석')] }, 'absent'],
-    ['오늘 미정', TODAY, {}, 'undecided'],
-    ['앞날 미정', FUTURE, {}, 'undecided'],
-    ['지난 날 표시 없음', PAST, {}, 'none'],
-    ['다른 멤버의 일정은 보지 않음', FUTURE, { plans: [plan(FUTURE, '휴무', 'm2')] }, 'undecided'],
+    ['오늘 기록 없음', TODAY, {}, undefined],
+    ['앞날 기록 없음', FUTURE, {}, undefined],
+    ['지난 날 기록 없음', PAST, {}, undefined],
+    ['다른 멤버의 일정은 보지 않음', FUTURE, { plans: [plan(FUTURE, '휴무', 'm2')] }, undefined],
   ];
   for (const [name, date, overrides, expected] of cases) {
-    test(name, () => assert.equal(createDayLookup(makeData(overrides))(date)[0].status, expected));
+    test(name, () => assert.equal(createDayLookup(makeData(overrides))(date)[0]?.status, expected));
   }
 
   test('참여 기간 밖의 멤버는 기록이나 일정이 있어도 뺀다', () => {
     const members = [{ ...A, from: '2026-12-23', to: '2026-12-30' }];
     const lookup = createDayLookup(makeData({
-      members, entries: [entry('2026-12-22')], plans: [plan('2026-12-31', '참석')],
+      members, entries: ['22', '23'].map((d) => entry(`2026-12-${d}`)), plans: [plan('2026-12-30', '참석'), plan('2026-12-31', '참석')],
     }));
     assert.deepEqual(['22', '23', '30', '31'].map((d) => lookup(`2026-12-${d}`).length), [0, 1, 1, 0]);
   });
-  test('가장 이른 입장과 그때의 시작 시간을 돌려준다', () => {
+  test('기록이 있는 멤버만 멤버 순서대로 돌려준다', () => {
+    const members = ['m1', 'm2', 'm3'].map((id) => ({ ...A, id, name: id }));
+    const plans = [plan(FUTURE, '휴무', 'm3'), plan(FUTURE, '참석', 'm1')];
+    assert.deepEqual(createDayLookup(makeData({ members, plans }))(FUTURE).map((p) => [p.name, p.status]), [['m1', 'planned'], ['m3', 'off']]);
+  });
+  test('가장 이른 입장을 분까지, 그때의 시작 시간으로 판단해 돌려준다', () => {
     const entries = [entry(PAST, '20:30', '19:30'), entry(PAST, '19:31:10', '19:30')];
     assert.deepEqual(createDayLookup(makeData({ entries }))(PAST), [
-      { id: 'm1', name: 'A', status: 'ok', time: '19:31:10', startTime: '19:30' },
+      { id: 'm1', name: 'A', status: 'ok', time: '19:31' },
     ]);
   });
   test('달과 해가 바뀌어도 날짜로만 판단한다', () => {
@@ -127,9 +154,7 @@ describe('shortNames', () => {
   test('첫 글자가 겹치면 번호를 붙인다', () => assert.deepEqual(short('Aa', 'B', 'Ab'), ['A1', 'B', 'A2']));
 });
 
-test('시작 시간을 정하지 않은 멤버는 미정으로 나오고 일정을 바꿀 수 없다', () => {
+test('시작 시간을 정하지 않은 멤버는 일정을 바꿀 수 없다', () => {
   const pending = { id: 'm2', name: 'B', startTime: '', from: '2026-12-21', to: '' };
-  const data = makeData({ members: [A, pending] });
-  assert.deepEqual(createDayLookup(data)(TODAY).map((p) => [p.status, p.startTime]), [['undecided', '20:00'], ['undecided', '']]);
-  assert.equal(planBlock(pending, '2026-12-30', data), 'unset');
+  assert.equal(planBlock(pending, '2026-12-30', makeData({ members: [A, pending] })), 'unset');
 });
