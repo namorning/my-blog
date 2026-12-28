@@ -68,7 +68,8 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 
 .title { margin: 0; font-size: 1.5rem; line-height: 1.35; }
 .who { margin: 0; font-weight: 600; }
-.date-line { min-height: 1.6em; margin: 0 0 12px; color: var(--muted); }
+.date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-bottom: 4px; }
+.date-line { min-height: 1.6em; margin: 0; color: var(--muted); }
 .hint { color: var(--muted); font-size: 0.875rem; }
 
 /* ── 버튼 ── */
@@ -143,8 +144,6 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .status .is-ok { color: var(--ok); font-weight: 600; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
-.meet-line { margin: 4px 0 0; text-align: center; }
-.meet-line a { display: inline-block; padding: 10px; }
 
 /* ── 현황 ── */
 .section-title { margin: 0; font-size: 1.125rem; }

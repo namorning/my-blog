@@ -105,14 +105,18 @@
         <div class="field">
           <label for="start-time">매일 공부를 시작할 시간</label>
           <select id="start-time" aria-describedby="start-hint"></select>
-          <p class="hint" id="start-hint">이 시간으로 지각을 계산합니다. <strong>한 번 정하면 직접 바꿀 수 없고</strong>, 바꾸려면 총무에게 말해야 합니다.</p>
+          <p class="hint" id="start-hint">이 시간으로 지각을 계산합니다. 나중에 언제든 바꿀 수 있고, 이미 입장한 날의 기록은 그대로 남습니다.</p>
         </div>
         <button type="submit" class="btn" id="start-submit">이 시간으로 정하기</button>
+        <button type="button" class="btn btn-plain" id="start-cancel" hidden>취소</button>
       </form>
     </section>
 
     <section class="view" id="view-home" hidden>
-      <p class="date-line" id="date-line" tabindex="-1"></p>
+      <div class="date-row">
+        <p class="date-line" id="date-line" tabindex="-1"></p>
+        <button type="button" class="link-btn" id="edit-start" hidden>시간 변경</button>
+      </div>
       <button type="button" class="btn enter-btn" id="enter"></button>
     </section>
 
@@ -120,9 +124,6 @@
     <p class="actions" id="actions" hidden>
       <a class="btn big-link" id="meet-first" target="_blank" rel="noopener noreferrer" hidden></a>
       <button type="button" class="btn btn-plain" id="reload" hidden>현황 다시 불러오기</button>
-    </p>
-    <p class="meet-line" id="meet-line" hidden>
-      <a id="meet-link" target="_blank" rel="noopener noreferrer">기록 없이 미트 열기</a>
     </p>
 
     <div class="panels" id="panels" hidden>

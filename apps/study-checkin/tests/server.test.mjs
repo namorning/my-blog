@@ -543,22 +543,22 @@ describe('시작 시간', () => {
     }
     assert.equal(server.memberRows().at(-1)[2], '');
   });
-  test('본인 칸만 잠금 안에서 쓰고, 두 번째부터는 거절한다', () => {
+  test('본인 칸만 잠금 안에서 쓰고, 나중에 다시 바꿀 수 있다', () => {
     const { server, token, set } = joined();
     server.log.length = 0;
     assert.equal(server.send({ action: 'setStartTime', token, startTime: '19:30', memberId: 'm1' }).ok, true);
     assert.deepEqual(server.log, ['lock 5000', 'write', 'flush', 'release']);
-    assert.equal(failure(set('21:00')), 'START_TIME_SET');
-    assert.equal(failure(server.post({ action: 'setStartTime', startTime: '21:00' })), 'START_TIME_SET');
-    assert.deepEqual(server.memberRows().map((row) => row[2]), ['20:00', '19:30', '19:30']);
+    assert.equal(set('21:00').data.members.at(-1).startTime, '21:00');
+    assert.deepEqual(server.memberRows().map((row) => row[2]), ['20:00', '19:30', '21:00']);
   });
-  test('잠금을 기다리는 사이 정해졌으면 덮어쓰지 않는다', () => {
-    const server = createServer({
-      tables: { '멤버': [memberRow('m1', 'A', { start: '' })] },
-      onLock: (sheets) => { sheets.get('멤버').rows[1][2] = '19:00'; },
-    });
-    assert.equal(failure(server.post({ action: 'setStartTime', startTime: '21:00' })), 'START_TIME_SET');
-    assert.equal(server.memberRows()[0][2], '19:00');
+  test('바꿔도 이미 입장한 날의 지각은 그대로다', () => {
+    const server = createServer(); // A는 20:00 시작
+    server.clock.now = '2026-12-28T20:10:00+09:00';
+    server.post({ action: 'checkin' });
+    const fines = ({ data }) => summarize(data).find((p) => p.id === 'm1').items.filter((i) => i.date === '2026-12-28');
+    const before = fines(server.post({ action: 'status' }));
+    assert.equal(before.length, 1);
+    assert.deepEqual(fines(server.post({ action: 'setStartTime', startTime: '21:00' })), before);
   });
   test('로그인하지 않으면 정할 수 없다', () => {
     assert.deepEqual(createServer().send({ action: 'setStartTime', startTime: '20:00' }), AUTH_REQUIRED);

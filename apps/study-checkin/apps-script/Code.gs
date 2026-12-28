@@ -233,16 +233,13 @@ function nextMemberId_(book) {
   return 'm' + (last + 1);
 }
 
-/** 비어 있을 때만 정한다. 지각을 피하려고 바꾸지 못하게 그 뒤에는 총무가 시트에서만 고친다. */
+/** 본인이 언제든 바꿀 수 있다. 입장 줄에는 그때의 시작 시간이 남아 지난 지각은 바뀌지 않는다. */
 function setStartTime_(book, request, now) {
   if (!isStartTime_(request.startTime)) {
     throw fail_('BAD_REQUEST', '시작 시간은 18:00부터 22:00까지 10분 단위로 골라 주세요.');
   }
   return withLock_(function () {
     const account = authenticate_(readMembers_(book), request.token, now);
-    if (account.member.startTime) {
-      throw fail_('START_TIME_SET', '시작 시간이 이미 정해져 있습니다. 바꾸려면 총무에게 말해 주세요.');
-    }
     writeText_(getSheet_(book, '멤버'), account.row, HEADERS['멤버'].indexOf('시작시각') + 1, [request.startTime]);
     SpreadsheetApp.flush();
     return readMembers_(book);

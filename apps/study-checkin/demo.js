@@ -116,7 +116,6 @@ function handle(server, request) {
   if (!member) return fail('AUTH_REQUIRED', '다시 로그인해 주세요.');
 
   if (request.action === 'setStartTime') {
-    if (member.startTime) return fail('START_TIME_SET', '시작 시간이 이미 정해져 있습니다. 바꾸려면 총무에게 말해 주세요.');
     if (!START_TIMES.includes(request.startTime)) return fail('BAD_REQUEST', '시작 시간을 다시 골라 주세요.');
     member.startTime = request.startTime;
   } else if (request.action !== 'status' && !member.startTime) {

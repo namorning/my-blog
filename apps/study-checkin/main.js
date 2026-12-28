@@ -54,7 +54,6 @@ const planButtons = [...$('plan').querySelectorAll('button')];
 const viewButtons = [...$('view-switch').querySelectorAll('button')];
 const statusEl = $('status');
 const meetFirst = $('meet-first');
-const meetLink = $('meet-link');
 
 // 저장소에 접근하는 것만으로 오류가 나는 브라우저가 있다
 function openStorage(name) {
@@ -73,7 +72,6 @@ const store = createSessionStore(isDemo
 // { token, name, meetUrl, kept }. 이 탭의 로그인이며, 다른 탭에서 바꿔도 어긋나지 않게 처음에 한 번만 읽는다.
 // 이름과 미트 링크는 서버가 늦거나 멈춰도 쓰려고 함께 저장한다. kept는 자동 로그인으로 저장했는지
 let session = store.load();
-let leftMeetUrl = ''; // 로그인이 풀린 뒤에도 이 화면에서 쓸 미트 링크
 let data = null;
 let dataDay = ''; // data를 받은 날(기기 기준). 자정이 지났는지 볼 때만 쓴다
 let signingUp = false; // 아이디 만들기 화면
@@ -84,7 +82,6 @@ let idCheck = null; // 중복 확인 결과 { text, kind }
 let notice = null; // { text, kind: 'info' | 'ok' | 'error' }
 let pending = null; // 입장 요청 하나의 상태 { slow, autoMove }
 let uncertain = false; // 직전 입장 요청이 기록됐는지 모름
-let refused = false; // 직전 입장 요청을 서버가 거절함
 let loading = false;
 let loadError = '';
 let calendarView = 'week'; // 'week' | 'month'
@@ -94,7 +91,8 @@ let openDate = ''; // 선택 창을 연 날짜. 비어 있으면 닫힘
 let savingPlan = false;
 let planNotice = null; // 선택 창의 안내. 창이 닫혀 있으면 입장 버튼 아래에 보인다
 let savingStart = false;
-let startUncertain = false; // 직전 시작 시간 저장이 됐는지 모름
+let editingStart = false; // 이미 정한 시작 시간을 바꾸는 중
+let uncertainStart = ''; // 저장됐는지 모르는 시작 시간. 없으면 ''
 let needsReload = false; // 겹친 요청이 모두 끝나면 현황을 다시 받는다
 
 // 늦게 온 옛 응답이 새 현황을 덮지 않도록 요청마다 번호를 매긴다
@@ -110,7 +108,7 @@ function deviceDay() {
 const isBusy = () => pending !== null || savingPlan || savingStart;
 
 function meetUrl() {
-  const url = session ? session.meetUrl : leftMeetUrl;
+  const url = session?.meetUrl ?? '';
   return url.startsWith(MEET_PREFIX) ? url : '';
 }
 
@@ -129,16 +127,16 @@ function applyData(next, seq) {
     if (uncertain) notice = null;
     uncertain = false;
   }
-  if (startUncertain && myself().startTime) {
+  if (uncertainStart && myself().startTime === uncertainStart) {
     // 응답을 못 받은 저장이 실제로는 돼 있었다
-    startUncertain = false;
+    uncertainStart = '';
+    editingStart = false;
     notice = { text: '시작 시간을 저장했습니다.', kind: 'ok' };
   }
 }
 
 function startSession({ token, data: next }, remember, seq) {
   session = { token, name: '', meetUrl: '', kept: false };
-  leftMeetUrl = '';
   applyData(next, seq);
   session.kept = store.save(session, remember);
 }
@@ -151,15 +149,14 @@ function endSession() {
   loading = false;
   loadError = '';
   uncertain = false;
-  refused = false;
   calendarView = 'week';
   shownDate = '';
   focusDate = '';
   openDate = '';
   planNotice = null;
   needsReload = false;
-  startUncertain = false;
-  leftMeetUrl = '';
+  editingStart = false;
+  uncertainStart = '';
   // 다음 사람이 모르고 자동 로그인하지 않게 한다
   for (const box of rememberBoxes) box.checked = false;
 }
@@ -196,7 +193,7 @@ function el(tag, className, text) {
 function currentView() {
   if (!isConfigured) return 'setup';
   if (!session) return signingUp ? 'signup' : 'login';
-  return data && !myself().startTime ? 'start' : 'home';
+  return data && (editingStart || !myself().startTime) ? 'start' : 'home';
 }
 
 const shortDate = (date) => date.slice(5).split('-').map(Number).join('/');
@@ -218,7 +215,7 @@ function render() {
 
   if (view === 'login') renderLogin();
   if (view === 'signup') renderSignup();
-  $('start-submit').disabled = savingStart;
+  if (view === 'start') renderStart();
   if (view === 'home') renderEnter();
   renderStatus(statusEl, statusLines(view));
   renderMeetLinks(view);
@@ -241,8 +238,17 @@ function renderSignup() {
   renderStatus($('id-status'), idCheck ? [idCheck] : []);
 }
 
+function renderStart() {
+  $('start-title').textContent = editingStart ? '시작 시간 바꾸기' : '시작 시간 정하기';
+  $('start-submit').disabled = savingStart;
+  $('start-cancel').hidden = !editingStart;
+  $('start-cancel').disabled = savingStart;
+}
+
 function renderEnter() {
   $('date-line').textContent = data ? `${longDate(data.today)} · 시작 ${myself().startTime} · 종료 ${END_TIME}` : '';
+  $('edit-start').hidden = !data;
+  $('edit-start').disabled = isBusy();
 
   if (pending) enterBtn.textContent = '기록 중…';
   else if (myEntry()) enterBtn.textContent = '미트 다시 열기';
@@ -276,16 +282,12 @@ function renderStatus(node, lines) {
 }
 
 function renderMeetLinks(view) {
-  const url = view === 'setup' ? '' : meetUrl();
-  // 평소에는 입장 버튼만 보이고, 버튼으로 들어갈 수 없을 때만 링크를 보인다
-  const emphasize = view === 'home' && url !== '' && (Boolean(pending?.slow) || uncertain);
-  for (const link of [meetFirst, meetLink]) {
-    if (url) link.href = url;
-    else link.removeAttribute('href');
-  }
-  meetFirst.hidden = !emphasize;
+  const url = meetUrl();
+  if (url) meetFirst.href = url;
+  else meetFirst.removeAttribute('href');
+  // 평소에는 입장 버튼만 보이고, 입장 확인이 늦거나 실패했을 때만 링크를 보인다
+  meetFirst.hidden = view !== 'home' || !url || !(pending?.slow || uncertain);
   meetFirst.textContent = pending ? '미트 먼저 열기' : '미트 열기';
-  $('meet-line').hidden = !url || emphasize || (view === 'home' && !loadError && !(refused && !myEntry()));
   $('reload').hidden = !loadError || view !== 'home';
   $('actions').hidden = meetFirst.hidden && $('reload').hidden;
 }
@@ -671,24 +673,33 @@ function takeInvite() {
 // 서버가 로그인을 거절한 경우. 저장한 값은 지우되, 미트 링크는 이 화면에서만 계속 쓸 수 있게 둔다
 function expireSession(message) {
   const { token } = session;
-  const url = meetUrl();
   endSession();
   store.drop(token);
-  leftMeetUrl = url;
   notice = { text: message, kind: 'error' };
 }
 
 // ── 시작 시간 ──
+function editStart(open) {
+  editingStart = open;
+  uncertainStart = '';
+  notice = null;
+  if (open) startSelect.value = myself().startTime;
+  render();
+  (open ? startSelect : $('edit-start')).focus();
+}
+
 async function saveStartTime() {
   if (savingStart) return;
   const seq = ++requestSeq;
+  const startTime = startSelect.value;
   savingStart = true;
-  startUncertain = false;
+  uncertainStart = '';
   notice = null;
   render();
   try {
-    const { data: next } = await api.setStartTime(session.token, startSelect.value);
+    const { data: next } = await api.setStartTime(session.token, startTime);
     applyData(next, seq);
+    editingStart = false;
     notice = { text: '시작 시간을 저장했습니다.', kind: 'ok' };
   } catch (error) {
     if (error.code === 'AUTH_REQUIRED') {
@@ -699,7 +710,7 @@ async function saveStartTime() {
         text: error.rejected ? error.message : '저장됐는지 확인하지 못했습니다. 이 화면이 그대로면 다시 눌러 주세요.',
         kind: 'error',
       };
-      startUncertain = !error.rejected;
+      uncertainStart = error.rejected ? '' : startTime;
       needsReload = true;
     }
   }
@@ -822,7 +833,6 @@ async function enter() {
   const startedAt = performance.now();
   pending = attempt;
   uncertain = false;
-  refused = false;
   notice = { text: '입장을 기록하고 있습니다.', kind: 'info' };
   render();
   const slowTimer = setTimeout(() => {
@@ -853,7 +863,6 @@ async function enter() {
     if (error.code === 'AUTH_REQUIRED') {
       expireSession(`기록되지 않았습니다. ${error.message}`);
     } else if (error.rejected) {
-      refused = true;
       notice = { text: `기록되지 않았습니다. ${error.message}`, kind: 'error' };
       if (error.code === 'NEED_START_TIME') needsReload = true;
     } else {
@@ -895,15 +904,13 @@ function openMeet() {
 // ── 이벤트 ──
 enterBtn.addEventListener('click', enter);
 
-for (const link of [meetFirst, meetLink]) {
-  link.addEventListener('click', (event) => {
-    if (pending) pending.autoMove = false; // 이미 열었으니 이 탭까지 이동하지 않는다
-    if (isDemo) {
-      event.preventDefault();
-      showDemoMove();
-    }
-  });
-}
+meetFirst.addEventListener('click', (event) => {
+  if (pending) pending.autoMove = false; // 이미 열었으니 이 탭까지 이동하지 않는다
+  if (isDemo) {
+    event.preventDefault();
+    showDemoMove();
+  }
+});
 
 $('login-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -919,6 +926,9 @@ $('start-form').addEventListener('submit', (event) => {
   event.preventDefault();
   saveStartTime();
 });
+
+$('edit-start').addEventListener('click', () => editStart(true));
+$('start-cancel').addEventListener('click', () => editStart(false));
 
 $('open-signup').addEventListener('click', () => showSignup(true));
 $('close-signup').addEventListener('click', () => showSignup(false));

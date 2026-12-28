@@ -133,7 +133,7 @@ describe('체험 모드 서버', () => {
     await assert.rejects(api.checkin(token), { code: 'NEED_START_TIME' });
     await assert.rejects(api.setStartTime(token, '23:00'), { code: 'BAD_REQUEST' });
     await api.setStartTime(token, '20:00');
-    await assert.rejects(api.setStartTime(token, '21:00'), { code: 'START_TIME_SET' });
+    assert.equal((await api.setStartTime(token, '21:00')).data.members.at(-1).startTime, '21:00');
     assert.equal((await api.checkin(token)).checkin.already, false);
     assert.equal((await api.login('a1', 'my-pass', true)).token, token);
   });
