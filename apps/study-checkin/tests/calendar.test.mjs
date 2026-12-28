@@ -1,7 +1,7 @@
 // 달력 상태와 기간 계산 테스트(node:test)
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDayLookup, dayRange, monthWeeks, planBlock, relativeDay, shiftMonth, shortNames } from '../calendar.js';
+import { createDayLookup, dayRange, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth, shortNames } from '../calendar.js';
 
 const A = { id: 'm1', name: 'A', startTime: '20:00', from: '2026-12-21', to: '' };
 const TODAY = '2026-12-28';
@@ -152,6 +152,16 @@ describe('shortNames', () => {
   const short = (...names) => [...shortNames(names.map((name, i) => ({ id: `m${i}`, name }))).values()];
   test('첫 글자만 쓴다', () => assert.deepEqual(short('A', 'Bb', 'C'), ['A', 'B', 'C']));
   test('첫 글자가 겹치면 번호를 붙인다', () => assert.deepEqual(short('Aa', 'B', 'Ab'), ['A1', 'B', 'A2']));
+});
+
+test('참여자 명단은 시작 시간순이고, 시작 시간이 없거나 참여가 끝난 멤버는 뺀다', () => {
+  const member = (id, name, startTime, to = '') => ({ id, name, startTime, from: '2026-12-21', to });
+  const data = makeData({ members: [
+    member('m1', 'C', '20:00'), member('m2', 'B', '19:30'), member('m3', 'A', '20:00'),
+    member('m4', 'D', ''), member('m5', 'E', '19:00', '2026-12-27'), member('m6', 'F', '21:00', TODAY),
+  ] });
+  assert.deepEqual(rosterOf(data).map((m) => m.name), ['B', 'A', 'C', 'F']);
+  assert.equal(data.members[0].id, 'm1'); // 입력을 바꾸지 않는다
 });
 
 test('시작 시간을 정하지 않은 멤버는 일정을 바꿀 수 없다', () => {

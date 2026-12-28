@@ -153,6 +153,10 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .rows { margin: 4px 0 0; padding: 0; list-style: none; }
 .rows > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
 
+.roster-head, .roster > li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.roster > li { font-variant-numeric: tabular-nums; }
+.roster .row-name { min-width: 0; overflow-wrap: anywhere; }
+
 /* '미리 낸 금액 1,000원'이 들어가는 너비로 맞춰 줄마다 열이 어긋나지 않게 한다 */
 .week-row {
   display: grid;

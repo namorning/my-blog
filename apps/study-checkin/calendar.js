@@ -39,6 +39,11 @@ function dayStatus(entry, plan, date, data) {
   return '';
 }
 
+// 참여자 명단. 시작 시간이 이른 순서이고, 시작 시간을 정하지 않았거나 참여가 끝난 멤버는 뺀다
+export const rosterOf = (data) => data.members
+  .filter((member) => member.startTime && (!member.to || member.to >= data.today))
+  .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.name.localeCompare(b.name));
+
 // 날짜를 받아 그날 기록이 있는 멤버의 상태를 돌려주는 함수를 만든다.
 // 표시도 입장도 없는 멤버와 참여 기간 밖의 멤버는 뺀다.
 // status: ok(입장) late(지각) planned(참여예정) off(휴무) absent(불참)

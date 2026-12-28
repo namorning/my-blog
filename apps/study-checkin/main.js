@@ -4,7 +4,8 @@ import { ENDPOINT } from './config.js';
 import { cleanId, DEFAULT_START_TIME, idProblem, passwordProblem, readInvite, START_TIMES } from './account.js';
 import { createApi } from './api.js';
 import {
-  createDayLookup, DAYS_SHOWN, dayRange, monthWeeks, planBlock, relativeDay, shiftMonth, shortNames,
+  createDayLookup, DAYS_SHOWN, dayRange, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth,
+  shortNames,
 } from './calendar.js';
 import { createDemoFetch, DEMO_INVITE, DEMO_NAME, DEMO_PASSWORD } from './demo.js';
 import { addDays, summarize } from './logic.js';
@@ -34,6 +35,7 @@ const api = createApi(isDemo
 const $ = (id) => document.getElementById(id);
 const views = Object.fromEntries(['setup', 'login', 'signup', 'start', 'home'].map((name) => [name, $(`view-${name}`)]));
 const enterBtn = $('enter');
+const END_TIME = '22:30'; // 모두 같은 종료 시각. 안내용이며 벌금 계산에는 쓰지 않는다
 const nameInput = $('login-name');
 const passwordInput = $('login-password');
 const confirmInput = $('login-confirm');
@@ -237,7 +239,7 @@ function renderSignup() {
 }
 
 function renderEnter() {
-  $('date-line').textContent = data ? `${longDate(data.today)} · 시작 ${myself().startTime}` : '';
+  $('date-line').textContent = data ? `${longDate(data.today)} · 시작 ${myself().startTime} · 종료 ${END_TIME}` : '';
 
   if (pending) enterBtn.textContent = '기록 중…';
   else if (myEntry()) enterBtn.textContent = '미트 다시 열기';
@@ -458,6 +460,12 @@ function renderPanels(view) {
   if (!visible) return;
 
   const people = summarize(data);
+  $('roster').replaceChildren(...rosterOf(data).map((member) => {
+    const row = el('li');
+    row.classList.toggle('is-me', member.id === data.me);
+    row.append(el('span', 'row-name', member.name), el('span', '', member.startTime));
+    return row;
+  }));
   $('week-title').textContent = weekTitle(people.find((p) => p.id === data.me));
   // 다시 그려도 펼쳐 둔 내역은 유지한다
   const list = $('week-list');
