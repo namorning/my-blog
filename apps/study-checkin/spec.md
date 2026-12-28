@@ -344,7 +344,8 @@ apps/study-checkin/
 │   ├── calendar.test.mjs
 │   ├── session.test.mjs    account.js와 session.js
 │   ├── api.test.mjs
-│   └── server.test.mjs     Code.gs를 가짜 시트로 확인
+│   ├── server.test.mjs     Code.gs를 가짜 시트로 확인
+│   └── version.test.mjs    index.html의 파일 버전이 모두 같은지 확인
 ├── preview.png             Embed 단계에서 추가
 ├── spec.md
 └── agents/                 서브에이전트 지침
@@ -385,7 +386,7 @@ apps/study-checkin/
 2. `setup()`을 실행하고 권한을 승인한다. `설정` 시트의 미트링크와 정산시작일을 채운다. `멤버` 시트는 가입하면 채워지므로 비워 둔다.
 3. 배포 → 새 배포 → 웹 앱. 실행 계정은 **나**, 액세스 권한은 **모든 사용자**(로그인 필요 없음).
 4. 나온 `/exec` 주소를 `config.js`에 넣는다. `/dev` 주소는 편집 권한이 있는 사람만 쓸 수 있다.
-5. **블로그를 배포한다.** GitHub Pages로 공개했다(`master` 브랜치). 푸시하면 반영된다.
+5. **블로그를 배포한다.** GitHub Pages로 공개했다(`master` 브랜치). 푸시하면 반영된다. 브라우저가 옛 파일을 10분까지 저장하므로, 올릴 때마다 `index.html`의 `v=` 값을 모두 새 값으로 바꾼다.
 6. 단톡방에 `페이지 주소#invite=초대코드` 링크를 올린다. 초대코드는 `설정` 시트에 있다. 모두 가입하면 초대코드를 비워 가입을 닫을 수 있다.
 
 `Code.gs`를 고친 뒤에는 저장만으로 반영되지 않는다. 배포 관리 → 수정 → 새 버전으로 배포해야 주소가 유지된다. 화면도 함께 바뀌면 서버를 먼저 배포한 뒤 푸시한다. `setup()`은 이미 있는 시트를 고치지 않으므로 새로 생긴 열의 머리글은 직접 적는다.
