@@ -1,0 +1,246 @@
+/* ── 색상: 블로그와 같은 기본 변수 + 상태 색 ── */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #16181c);
+  --surface: light-dark(#f4f5f7, #21242a);
+  --text: light-dark(#1f2328, #e3e5e8);
+  --muted: light-dark(#59616b, #a3aab4);
+  --border: light-dark(#dde1e6, #363b43);
+  --accent: light-dark(#0b57d0, #8ab4f8);
+  --font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+
+  --late: light-dark(#b3261e, #f2b8b5);
+  --ok: light-dark(#146c2e, #81c995);
+  --off: light-dark(#7a4a00, #fdd663);
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+/* ── 기본 ── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.6 var(--font);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+[hidden] { display: none !important; }
+
+a { color: var(--accent); text-underline-offset: 0.2em; }
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[tabindex='-1']:focus { outline: none; }
+
+.app {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px 20px 32px;
+}
+
+.demo-bar {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ── 머리글 ── */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.title { margin: 0; font-size: 1.5rem; line-height: 1.35; }
+.who { margin: 0; font-weight: 600; }
+.date-line { min-height: 1.6em; margin: 0 0 12px; color: var(--muted); }
+.hint { color: var(--muted); font-size: 0.875rem; }
+
+/* ── 버튼 ── */
+.btn {
+  display: inline-block;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: 0.6; cursor: default; filter: none; }
+
+.btn-plain { background: none; color: var(--accent); }
+
+.enter-btn { width: 100%; min-height: 72px; font-size: 1.25rem; }
+.big-link { flex: 1 1 100%; padding-block: 14px; font-size: 1.125rem; }
+
+.link-btn {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.link-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* ── 로그인, 아이디 만들기, 시작 시간 ── */
+.view { margin-top: 8px; }
+
+.login-form { display: grid; gap: 12px; max-width: 24rem; }
+
+.field input, .field select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.field .hint, .login-form > .hint { margin: 4px 0 0; }
+.field .status p { margin-top: 4px; }
+
+.with-button { display: flex; align-items: stretch; gap: 8px; margin-top: 4px; }
+.with-button input { flex: 1; min-width: 0; margin-top: 0; }
+.with-button .btn { flex: none; }
+
+.remember { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; }
+.remember label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.remember input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+
+/* ── 상태 안내 ── */
+.status p { margin: 12px 0 0; }
+.status .is-error { color: var(--late); font-weight: 600; }
+.status .is-ok { color: var(--ok); font-weight: 600; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.meet-line { margin: 4px 0 0; text-align: center; }
+.meet-line a { display: inline-block; padding: 10px; }
+
+/* ── 현황 ── */
+.section-title { margin: 0; font-size: 1.125rem; }
+
+.panels { display: grid; gap: 24px; margin-top: 16px; }
+.panels > section { min-width: 0; }
+
+.rows { margin: 4px 0 0; padding: 0; list-style: none; }
+.rows > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+
+.day-row, .week-row {
+  display: grid;
+  grid-template-columns: minmax(2rem, 1fr) auto minmax(6.5rem, auto);
+  align-items: baseline;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+/* '미리 낸 금액 1,000원'이 들어가는 너비로 맞춰 줄마다 열이 어긋나지 않게 한다 */
+.week-row { grid-template-columns: minmax(2rem, 1fr) auto minmax(10.75rem, auto); }
+.day-row > :last-child, .week-row > :last-child { text-align: right; }
+.row-name { font-weight: 600; }
+.is-me .row-name::after { content: ' (나)'; color: var(--muted); font-weight: 400; }
+
+.start, .state-none { color: var(--muted); }
+.state-ok { color: var(--ok); }
+.state-late, .state-absent { color: var(--late); font-weight: 700; }
+.state-planned { color: var(--accent); }
+.state-off { color: var(--off); }
+.state-undecided { color: var(--muted); }
+
+/* ── 달력 ── */
+.month-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.month-bar .btn { min-width: 44px; padding: 4px 12px; border-color: var(--border); }
+
+.month { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.month th { padding: 4px 0; color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
+.month td { height: 1px; padding: 0; border: 1px solid var(--border); vertical-align: top; }
+
+.day-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-height: 58px;
+  padding: 3px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.day-btn:hover { background: var(--surface); }
+.day-btn:focus-visible { outline-offset: -3px; }
+.day-btn[aria-pressed='true'] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); }
+
+.day-number { min-width: 1.6em; padding: 0 3px; border-radius: 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.day-btn[aria-current] .day-number { background: var(--accent); color: var(--bg); font-weight: 700; }
+.holiday-mark { color: var(--late); font-size: 0.6875rem; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0 5px; max-width: 100%; }
+.chip { white-space: nowrap; }
+.full-name { display: none; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 0 0; padding: 0; color: var(--muted); font-size: 0.8125rem; list-style: none; }
+.legend span { display: inline-block; min-width: 1em; margin-right: 3px; font-weight: 700; text-align: center; }
+.short-names { margin: 4px 0 0; color: var(--muted); font-size: 0.8125rem; }
+
+/* ── 선택한 날 ── */
+.day-note { margin: 4px 0 0; color: var(--late); font-size: 0.875rem; }
+.plan { display: flex; gap: 8px; margin-top: 12px; }
+.plan .btn { flex: 1; }
+.plan .btn[aria-pressed='true'] { background: var(--accent); color: var(--bg); }
+.plan .btn[aria-pressed='true']::before { content: '✓ '; }
+.plan .btn[aria-disabled='true'] { opacity: 0.6; cursor: default; filter: none; }
+.day .hint { margin: 8px 0 0; }
+
+details summary { width: fit-content; padding: 6px 0; color: var(--accent); font-size: 0.875rem; cursor: pointer; }
+.items { margin: 0; padding: 4px 12px; border-radius: 6px; background: var(--surface); list-style: none; font-size: 0.875rem; }
+.items li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+
+.warnings { margin-top: 20px; padding: 8px 12px; border: 1px solid var(--late); border-radius: 6px; font-size: 0.875rem; }
+.warnings ul { margin: 0; padding-left: 1.25rem; }
+
+@media (min-width: 720px) {
+  .app { padding-top: 32px; }
+  .title { font-size: 1.75rem; }
+
+  .panels { grid-template: auto 1fr / 3fr 2fr; gap: 32px; margin-top: 24px; }
+  .calendar { grid-row: 1 / 3; }
+
+  .day-btn { min-height: 84px; padding: 5px; font-size: 0.8125rem; }
+  .chips { flex-direction: column; }
+  .chip { overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+  .full-name { display: inline; margin-left: 3px; }
+  .short-name, .short-names { display: none; }
+}

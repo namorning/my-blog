@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>스터디 입장 체크</title>
+  <meta name="description" content="버튼 하나로 입장 시각을 기록하고 벌금을 계산하는 온라인 스터디 도구">
+  <link rel="icon" href="data:,">
+  <script>
+    // 블로그와 같은 테마 설정을 읽어 화면이 그려지기 전에 적용한다(읽기만 함)
+    try {
+      const theme = localStorage.getItem('theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <main class="app">
+    <p class="demo-bar" id="demo-bar" hidden>체험 모드 · 가상 데이터이며 기록되지 않습니다. <a href="./">나가기</a></p>
+
+    <header class="app-header">
+      <h1 class="title">스터디 입장</h1>
+      <p class="who" id="who" hidden>
+        <span id="who-name"></span>
+        <button type="button" class="link-btn" id="logout">로그아웃</button>
+      </p>
+    </header>
+
+    <section class="view" id="view-setup" hidden>
+      <p>아직 서버가 연결되지 않았습니다. 설정이 끝나면 이 페이지에서 입장할 수 있습니다.</p>
+      <p><a class="btn" href="?demo">체험 모드로 둘러보기</a></p>
+    </section>
+
+    <section class="view" id="view-login" hidden>
+      <!-- 스크립트가 동작하지 않아도 값이 주소에 남지 않도록 입력란에 name을 두지 않는다 -->
+      <form class="login-form" id="login-form" novalidate>
+        <div class="field">
+          <label for="login-name">아이디</label>
+          <input id="login-name" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="login-password">비밀번호</label>
+          <input id="login-password" type="password" autocomplete="current-password">
+        </div>
+        <div class="field" id="confirm-field" hidden>
+          <label for="login-confirm">비밀번호 한 번 더</label>
+          <input id="login-confirm" type="password" autocomplete="new-password" aria-describedby="login-hint">
+        </div>
+        <p class="hint" id="login-hint" hidden>4~64자이며, 다른 사이트에서 쓰지 않는 비밀번호로 정해 주세요.</p>
+        <p class="remember">
+          <label><input type="checkbox" id="login-remember" aria-describedby="login-remember-hint"> 자동 로그인</label>
+          <span class="hint" id="login-remember-hint">공용 기기에서는 끄세요</span>
+        </p>
+        <button type="submit" class="btn" id="login-submit">로그인</button>
+        <button type="button" class="btn btn-plain" id="open-signup">아이디 만들기</button>
+      </form>
+      <p class="hint" id="login-demo-hint">스터디원만 쓸 수 있습니다. <a href="?demo">체험 모드로 둘러보기</a></p>
+    </section>
+
+    <section class="view" id="view-signup" aria-labelledby="signup-title" hidden>
+      <h2 class="section-title" id="signup-title">아이디 만들기</h2>
+      <form class="login-form" id="signup-form" novalidate>
+        <div class="field">
+          <label for="signup-name">아이디</label>
+          <div class="with-button">
+            <input id="signup-name" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="signup-name-hint">
+            <button type="button" class="btn btn-plain" id="check-id">중복 확인</button>
+          </div>
+          <div class="status" id="id-status" aria-live="polite"></div>
+          <p class="hint" id="signup-name-hint">한글, 영문, 숫자, _, -로 2~12자. 다른 스터디원에게 이 이름으로 보입니다.</p>
+        </div>
+        <div class="field">
+          <label for="signup-password">비밀번호</label>
+          <input id="signup-password" type="password" autocomplete="new-password" aria-describedby="signup-password-hint">
+          <p class="hint" id="signup-password-hint">4~64자이며, 다른 사이트에서 쓰지 않는 비밀번호로 정해 주세요.</p>
+        </div>
+        <div class="field">
+          <label for="signup-confirm">비밀번호 확인</label>
+          <input id="signup-confirm" type="password" autocomplete="new-password">
+        </div>
+        <div class="field" id="invite-field">
+          <label for="signup-invite">초대 코드</label>
+          <input id="signup-invite" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="invite-hint">
+          <p class="hint" id="invite-hint">단톡방의 초대 링크로 들어오면 입력하지 않아도 됩니다.</p>
+        </div>
+        <p class="remember">
+          <label><input type="checkbox" id="signup-remember" aria-describedby="signup-remember-hint"> 자동 로그인</label>
+          <span class="hint" id="signup-remember-hint">공용 기기에서는 끄세요</span>
+        </p>
+        <button type="submit" class="btn" id="signup-submit">아이디 만들고 로그인</button>
+        <button type="button" class="btn btn-plain" id="close-signup">로그인으로 돌아가기</button>
+      </form>
+    </section>
+
+    <section class="view" id="view-start" aria-labelledby="start-title" hidden>
+      <h2 class="section-title" id="start-title">시작 시간 정하기</h2>
+      <form class="login-form" id="start-form">
+        <div class="field">
+          <label for="start-time">매일 공부를 시작할 시간</label>
+          <select id="start-time" aria-describedby="start-hint"></select>
+          <p class="hint" id="start-hint">이 시간으로 지각을 계산합니다. <strong>한 번 정하면 직접 바꿀 수 없고</strong>, 바꾸려면 총무에게 말해야 합니다.</p>
+        </div>
+        <button type="submit" class="btn" id="start-submit">이 시간으로 정하기</button>
+      </form>
+    </section>
+
+    <section class="view" id="view-home" hidden>
+      <p class="date-line" id="date-line" tabindex="-1"></p>
+      <button type="button" class="btn enter-btn" id="enter"></button>
+    </section>
+
+    <div class="status" id="status" aria-live="polite"></div>
+    <p class="actions" id="actions" hidden>
+      <a class="btn big-link" id="meet-first" target="_blank" rel="noopener noreferrer" hidden></a>
+      <button type="button" class="btn btn-plain" id="reload" hidden>현황 다시 불러오기</button>
+    </p>
+    <p class="meet-line" id="meet-line" hidden>
+      <a id="meet-link" target="_blank" rel="noopener noreferrer">기록 없이 미트 열기</a>
+    </p>
+
+    <div class="panels" id="panels" hidden>
+      <section class="calendar" aria-labelledby="month-title">
+        <div class="month-bar">
+          <button type="button" class="btn btn-plain" id="prev-month" aria-label="이전 달">‹</button>
+          <h2 class="section-title" id="month-title" aria-live="polite"></h2>
+          <button type="button" class="btn btn-plain" id="next-month" aria-label="다음 달">›</button>
+        </div>
+        <table class="month" role="grid" aria-labelledby="month-title">
+          <thead>
+            <tr><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th><th scope="col">토</th><th scope="col">일</th></tr>
+          </thead>
+          <tbody id="month-body"></tbody>
+        </table>
+        <ul class="legend" id="legend" aria-label="기호 설명"></ul>
+        <p class="short-names" id="short-names" hidden></p>
+      </section>
+      <section class="day" aria-labelledby="day-title">
+        <h2 class="section-title" id="day-title"></h2>
+        <p class="day-note" id="day-note" hidden></p>
+        <ul class="rows" id="day-list"></ul>
+        <div class="plan" id="plan" role="group" aria-label="내 일정" hidden>
+          <button type="button" class="btn btn-plain" data-status="참석">참석 예정</button>
+          <button type="button" class="btn btn-plain" data-status="휴무">휴무</button>
+        </div>
+        <p class="hint" id="plan-hint"></p>
+        <div class="status" id="plan-status" aria-live="polite"></div>
+      </section>
+      <section class="week" aria-labelledby="week-title">
+        <h2 class="section-title" id="week-title">이번 주 / 벌금</h2>
+        <ul class="rows" id="week-list"></ul>
+      </section>
+    </div>
+
+    <section class="warnings" id="warnings" aria-label="시트 확인 필요" hidden>
+      <ul id="warning-list"></ul>
+    </section>
+  </main>
+</body>
+</html>
