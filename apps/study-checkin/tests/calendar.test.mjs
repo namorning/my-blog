@@ -1,7 +1,8 @@
 // 달력 상태와 기간 계산 테스트(node:test)
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDayLookup, dayRange, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth, shortNames } from '../calendar.js';
+import { createDayLookup, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth, shortNames, weekDates } from '../calendar.js';
+import { addDays } from '../logic.js';
 
 const A = { id: 'm1', name: 'A', startTime: '20:00', from: '2026-12-21', to: '' };
 const TODAY = '2026-12-28';
@@ -24,19 +25,21 @@ function makeData(overrides = {}) {
   };
 }
 
-describe('dayRange', () => {
-  for (const [start, expected] of [
-    ['2026-12-28', ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']],
-    ['2026-12-30', ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']],
-    ['2027-02-27', ['2027-02-27', '2027-02-28', '2027-03-01', '2027-03-02']],
-    ['2028-02-28', ['2028-02-28', '2028-02-29', '2028-03-01', '2028-03-02']], // 윤년
+describe('weekDates', () => {
+  for (const [name, date, first, last] of [
+    ['월요일', '2026-12-28', '2026-12-28', '2027-01-03'],
+    ['일요일은 앞 주에 든다', '2027-01-03', '2026-12-28', '2027-01-03'],
+    ['윤년 2월 말', '2028-02-29', '2028-02-28', '2028-03-05'],
   ]) {
-    test(`${start}부터 4일`, () => assert.deepEqual(dayRange(start), expected));
+    test(name, () => {
+      const dates = weekDates(date);
+      assert.deepEqual([dates.length, dates[0], dates[6]], [7, first, last]);
+    });
   }
 });
 
 describe('relativeDay', () => {
-  const names = (today) => dayRange(today).map((date) => relativeDay(date, today));
+  const names = (today) => [0, 1, 2, 3].map((n) => relativeDay(addDays(today, n), today));
   for (const today of ['2026-12-28', '2026-12-30', '2027-01-29']) {
     test(`${today}부터 오늘, 내일, 모레, 글피`, () => assert.deepEqual(names(today), ['오늘', '내일', '모레', '글피']));
   }
@@ -86,7 +89,7 @@ describe('달력 상태', () => {
     ['지난 휴무', PAST, { plans: [plan(PAST, '휴무')] }, 'off'],
     ['오늘 휴무', TODAY, { plans: [plan(TODAY, '휴무')] }, 'off'],
     ['앞날 휴무', FUTURE, { plans: [plan(FUTURE, '휴무')] }, 'off'],
-    ['어제부터 불참', '2026-12-27', { plans: [plan('2026-12-27', '참석')] }, 'absent'],
+    ['어제부터 결석', '2026-12-27', { plans: [plan('2026-12-27', '참석')] }, 'absent'],
     ['오늘 기록 없음', TODAY, {}, undefined],
     ['앞날 기록 없음', FUTURE, {}, undefined],
     ['지난 날 기록 없음', PAST, {}, undefined],

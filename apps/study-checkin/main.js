@@ -1,11 +1,13 @@
 // 화면, 가입과 로그인, 입장과 일정 변경 흐름.
 // 벌금 계산은 logic.js, 달력 계산은 calendar.js, 요청은 api.js, 기기 저장은 session.js가 맡는다.
 import { ENDPOINT } from './config.js';
-import { cleanId, DEFAULT_START_TIME, idProblem, passwordProblem, readInvite, START_TIMES } from './account.js';
+import {
+  cleanId, DEFAULT_START_TIME, idProblem, nameProblem, passwordProblem, readInvite, START_TIMES,
+} from './account.js';
 import { createApi } from './api.js';
 import {
-  createDayLookup, DAYS_SHOWN, dayRange, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth,
-  shortNames,
+  createDayLookup, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth,
+  shortNames, weekDates,
 } from './calendar.js';
 import { createDemoFetch, DEMO_INVITE, DEMO_NAME, DEMO_PASSWORD } from './demo.js';
 import { addDays, summarize } from './logic.js';
@@ -18,11 +20,11 @@ const MEET_PREFIX = 'https://meet.google.com/';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 // 기호는 이름과 상태를 다 적을 수 없는 좁은 월 보기에서만 쓴다
 const STATES = {
-  ok: { symbol: '✓', label: '입장' },
+  ok: { symbol: '✓', label: '참여' },
   late: { symbol: '!', label: '지각' },
   planned: { symbol: '○', label: '참여예정' },
   off: { symbol: '–', label: '휴무' },
-  absent: { symbol: '✕', label: '불참' },
+  absent: { symbol: '✕', label: '결석' },
 };
 
 const params = new URLSearchParams(location.search);
@@ -40,6 +42,7 @@ const nameInput = $('login-name');
 const passwordInput = $('login-password');
 const confirmInput = $('login-confirm');
 const signupName = $('signup-name');
+const signupDisplay = $('signup-display');
 const signupPassword = $('signup-password');
 const signupConfirm = $('signup-confirm');
 const signupInvite = $('signup-invite');
@@ -84,8 +87,8 @@ let uncertain = false; // 직전 입장 요청이 기록됐는지 모름
 let refused = false; // 직전 입장 요청을 서버가 거절함
 let loading = false;
 let loadError = '';
-let calendarView = 'days'; // 'days'(4일) | 'month'
-let shownDate = ''; // 4일 보기의 첫날이자 월 보기의 달. 비어 있으면 오늘
+let calendarView = 'week'; // 'week' | 'month'
+let shownDate = ''; // 이 날짜가 든 주나 달을 보여 준다. 비어 있으면 오늘
 let focusDate = ''; // 달력에서 방향키로 옮기거나 누른 위치
 let openDate = ''; // 선택 창을 연 날짜. 비어 있으면 닫힘
 let savingPlan = false;
@@ -149,7 +152,7 @@ function endSession() {
   loadError = '';
   uncertain = false;
   refused = false;
-  calendarView = 'days';
+  calendarView = 'week';
   shownDate = '';
   focusDate = '';
   openDate = '';
@@ -292,6 +295,12 @@ const firstDate = () => shownDate || data.today;
 const firstMonth = () => firstDate().slice(0, 7);
 
 const isHoliday = (date) => data.holidays.some((h) => h.date === date && !h.memberId);
+// 테두리 색: 일요일과 공휴일은 빨강, 토요일은 파랑
+function dayColor(date) {
+  if (isHoliday(date) || weekday(date) === '일') return 'is-red';
+  return weekday(date) === '토' ? 'is-blue' : '';
+}
+
 const dayLabel = ({ status, time }) => `${STATES[status].label}${time && ` ${time}`}`;
 
 function periodTitle(dates) {
@@ -306,7 +315,7 @@ let drawn = []; // 마지막으로 그린 달력의 조건. 같으면 다시 그
 
 function renderCalendar(dayStates) {
   const isMonth = calendarView === 'month';
-  const weeks = isMonth ? monthWeeks(firstMonth()) : [dayRange(firstDate())];
+  const weeks = isMonth ? monthWeeks(firstMonth()) : [weekDates(firstDate())];
   const dates = weeks.flat().filter(Boolean);
   const focusable = [focusDate, data.today].find((date) => dates.includes(date)) ?? dates[0];
   const next = [data, calendarView, dates[0], focusable];
@@ -316,16 +325,18 @@ function renderCalendar(dayStates) {
   $('calendar').classList.toggle('is-month', isMonth);
   $('weekday-row').hidden = !isMonth;
   $('period-title').textContent = periodTitle(dates);
-  $('prev').setAttribute('aria-label', isMonth ? '이전 달' : `이전 ${DAYS_SHOWN}일`);
-  $('next').setAttribute('aria-label', isMonth ? '다음 달' : `다음 ${DAYS_SHOWN}일`);
+  $('prev').setAttribute('aria-label', isMonth ? '이전 달' : '이전 주');
+  $('next').setAttribute('aria-label', isMonth ? '다음 달' : '다음 주');
   for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === calendarView));
 
   const names = shortNames(data.members);
   const focused = daysBody.contains(document.activeElement) ? document.activeElement.dataset.date : '';
   daysBody.replaceChildren(...weeks.map((week) => {
     const row = el('tr');
+    row.setAttribute('role', 'row'); // 좁은 주 보기에서 display를 바꿔도 표로 읽히게 한다
     row.append(...week.map((date) => {
-      const cell = el('td');
+      const cell = el('td', date && dayColor(date));
+      cell.setAttribute('role', 'gridcell');
       if (date) cell.append(dayButton(date, dayStates(date), names, date === focusable));
       return cell;
     }));
@@ -572,17 +583,19 @@ function logIn() {
 
 function signUp() {
   const name = cleanId(signupName.value);
+  const displayName = cleanId(signupDisplay.value);
   const password = signupPassword.value;
   const problem = () => {
     if (idProblem(name)) return { text: idProblem(name), input: signupName };
     if (passwordProblem(password)) return { text: passwordProblem(password), input: signupPassword };
     if (signupConfirm.value !== password) return mismatch(signupConfirm);
+    if (nameProblem(displayName)) return { text: nameProblem(displayName), input: signupDisplay };
     return inviteCode() ? null : { text: NO_INVITE, input: signupInvite };
   };
   signIn({
     problem: problem(),
     progress: '아이디를 만들고 있습니다.',
-    send: (remember) => api.signup(name, password, inviteCode(), remember),
+    send: (remember) => api.signup(name, displayName, password, inviteCode(), remember),
     onError(error) {
       if (error.code === 'BAD_INVITE') return askInvite();
       if (error.code === 'ID_TAKEN') {
@@ -594,6 +607,7 @@ function signUp() {
         nameInput.value = name;
         return $('close-signup');
       }
+      if (['BAD_NAME', 'NAME_TAKEN'].includes(error.code)) return signupDisplay;
       return error.code === 'BAD_ID' ? signupName : signupPassword;
     },
   });
@@ -773,9 +787,14 @@ function showMonth(month) {
   showFrom(data.today.startsWith(month) ? data.today : `${month}-01`);
 }
 
+// 이번 주면 오늘에 맞춰, 자정을 넘겨도 따라가게 한다
+function showWeek(date) {
+  showFrom(weekDates(date).includes(data.today) ? data.today : date);
+}
+
 function movePeriod(count) {
   if (calendarView === 'month') showMonth(shiftMonth(firstMonth(), count));
-  else showFrom(addDays(firstDate(), count * DAYS_SHOWN));
+  else showWeek(addDays(weekDates(firstDate())[0], count * 7));
   focusDate = '';
   render();
 }
@@ -783,9 +802,7 @@ function movePeriod(count) {
 function moveFocus(date) {
   if (calendarView === 'month') {
     if (!date.startsWith(firstMonth())) showMonth(date.slice(0, 7));
-  } else if (!dayRange(firstDate()).includes(date)) {
-    showFrom(addDays(firstDate(), date < firstDate() ? -DAYS_SHOWN : DAYS_SHOWN));
-  }
+  } else showWeek(date);
   focusDate = date;
   render();
   dayButtonOf(date).focus();
@@ -947,6 +964,10 @@ $('go-today').addEventListener('click', () => {
 
 for (const button of viewButtons) {
   button.addEventListener('click', () => {
+    // 월 보기에서 고른 날짜가 있으면 그 주를 연다
+    if (data && calendarView === 'month' && button.dataset.view === 'week' && focusDate.startsWith(firstMonth())) {
+      showWeek(focusDate);
+    }
     calendarView = button.dataset.view;
     render();
   });
@@ -958,7 +979,7 @@ daysBody.addEventListener('click', (event) => {
 });
 
 const KEY_DAYS = {
-  days: { ArrowLeft: -1, ArrowRight: 1 },
+  week: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }, // 휴대폰 너비에서는 세로로 쌓인다
   month: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 },
 };
 

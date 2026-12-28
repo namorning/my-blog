@@ -1,7 +1,7 @@
 // 체험 모드용 가짜 서버. 가상 인물 A, B, C만 쓰고 네트워크로 요청하지 않는다.
 // createApi에 넘길 fetch를 흉내 내므로 화면은 실제 서버와 같은 길을 지난다.
 
-import { idProblem, isSameId, cleanId, START_TIMES } from './account.js';
+import { idProblem, isSameId, cleanId, nameProblem, START_TIMES } from './account.js';
 import { planBlock } from './calendar.js';
 
 export const DEMO_NAME = 'A';
@@ -46,7 +46,7 @@ function createData() {
       entry('2026-12-29', 'm3', '19:50:16', '19:50'),
     ],
     plans: [
-      plan('2026-12-30', 'm1', '참석'), // 입장 기록이 없어 불참
+      plan('2026-12-30', 'm1', '참석'), // 입장 기록이 없어 결석
       plan('2026-12-30', 'm3', '휴무'),
       plan('2026-12-31', 'm1', '참석'),
       plan('2026-12-31', 'm3', '휴무'),
@@ -70,23 +70,28 @@ function createData() {
 
 const fail = (code, message) => ({ ok: false, error: { code, message } });
 
-const findByName = (server, name) => server.data.members.find((m) => isSameId(m.name, name));
+const findById = (server, loginId) => server.data.members.find((m) => isSameId(server.loginIds[m.id], loginId));
 
-function joinOrCheck(server, { action, name, password, invite }) {
+function joinOrCheck(server, { action, name, displayName, password, invite }) {
   if (invite !== DEMO_INVITE) return fail('BAD_INVITE', `초대 코드가 맞지 않습니다. 체험용 코드는 ${DEMO_INVITE}입니다.`);
   if (idProblem(name)) return fail('BAD_ID', idProblem(name));
-  const taken = Boolean(findByName(server, name));
+  const taken = Boolean(findById(server, name));
   if (action === 'checkId') return { ok: true, available: !taken };
   if (taken) return fail('ID_TAKEN', '이미 있는 아이디입니다. 다른 아이디를 입력해 주세요.');
-  const { data, passwords } = server;
+  if (nameProblem(displayName)) return fail('BAD_NAME', nameProblem(displayName));
+  const { data, loginIds, passwords } = server;
+  if (data.members.some((m) => isSameId(m.name, displayName))) {
+    return fail('NAME_TAKEN', '이미 있는 이름입니다. 구분할 수 있게 다르게 적어 주세요.');
+  }
   const id = `m${data.members.length + 1}`;
-  data.members.push({ id, name: cleanId(name), startTime: '', from: TODAY, to: '' });
+  data.members.push({ id, name: cleanId(displayName), startTime: '', from: TODAY, to: '' });
+  loginIds[id] = cleanId(name);
   passwords[id] = password;
   return { ok: true, token: id, data: { ...data, me: id } };
 }
 
 function login(server, { action, name, password }) {
-  const member = findByName(server, name);
+  const member = findById(server, name);
   if (member && !server.passwords[member.id]) {
     if (action === 'login') return fail('NEED_PASSWORD', '비밀번호가 초기화되었습니다. 새로 쓸 비밀번호를 한 번 더 입력해 주세요.');
     server.passwords[member.id] = password;
@@ -134,7 +139,11 @@ function handle(server, request) {
 // mode: '' | 'slow' | 'late' | 'fail'
 export function createDemoFetch(mode) {
   // C는 총무가 비밀번호를 초기화한 멤버다
-  const server = { data: createData(), passwords: { m1: DEMO_PASSWORD, m2: DEMO_PASSWORD, m3: '' } };
+  const server = {
+    data: createData(),
+    loginIds: { m1: 'A', m2: 'B', m3: 'C' },
+    passwords: { m1: DEMO_PASSWORD, m2: DEMO_PASSWORD, m3: '' },
+  };
   return async (_url, { body }) => {
     const request = JSON.parse(body);
     const delay = (request.action === 'checkin' && CHECKIN_DELAY[mode]) || DEFAULT_DELAY;

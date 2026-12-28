@@ -1,7 +1,8 @@
-// 아이디 규칙과 고를 수 있는 시작 시간. DOM과 네트워크에 의존하지 않는다.
+// 아이디와 이름 규칙, 고를 수 있는 시작 시간. DOM과 네트워크에 의존하지 않는다.
 // 입력 도중에 알려 주기 위한 것이고, 최종 판단은 서버가 같은 규칙으로 다시 한다.
 
 const ID_PATTERN = /^[가-힣A-Za-z0-9_-]{2,12}$/;
+const NAME_PATTERN = /^[가-힣A-Za-z0-9_-]{1,12}$/;
 
 export const DEFAULT_START_TIME = '20:00';
 // 18:00~22:00, 10분 단위
@@ -19,6 +20,13 @@ export function idProblem(value) {
   const id = cleanId(value);
   if (!id) return '아이디를 입력해 주세요.';
   return ID_PATTERN.test(id) ? '' : '아이디는 한글, 영문, 숫자, _, -로 2~12자로 입력해 주세요.';
+}
+
+// 다른 스터디원에게 보이는 이름
+export function nameProblem(value) {
+  const name = cleanId(value);
+  if (!name) return '이름을 입력해 주세요.';
+  return NAME_PATTERN.test(name) ? '' : '이름은 한글, 영문, 숫자, _, -로 1~12자로 입력해 주세요.';
 }
 
 export function passwordProblem(value) {

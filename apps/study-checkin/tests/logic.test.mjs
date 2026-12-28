@@ -87,7 +87,7 @@ describe('벌금', () => {
     assert.equal(person.balance, 700);
   });
 
-  test('개인 휴무와 불참 표시는 벌금을 바꾸지 않는다', () => {
+  test('개인 휴무와 결석 표시는 벌금을 바꾸지 않는다', () => {
     const plans = ['참석', '휴무', '휴무'].map((status, i) => ({ date: `2026-12-2${4 + i}`, memberId: 'm1', status }));
     assert.deepEqual(first({ entries: days(21, 22, 23), plans }), first({ entries: days(21, 22, 23) }));
   });

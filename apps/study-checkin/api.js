@@ -82,9 +82,11 @@ export function createApi({ endpoint, fetch, timeoutMs = TIMEOUT_MS }) {
   }
 
   return {
+    // name은 로그인용 아이디, displayName은 다른 스터디원에게 보이는 이름
     checkId: (name, invite) => request({ action: 'checkId', name, invite }),
     // remember: 자동 로그인. 서버가 주는 토큰의 유효 기간이 달라진다
-    signup: (name, password, invite, remember) => request({ action: 'signup', name, password, invite, remember }),
+    signup: (name, displayName, password, invite, remember) => (
+      request({ action: 'signup', name, displayName, password, invite, remember })),
     login: (name, password, remember) => request({ action: 'login', name, password, remember }),
     setPassword: (name, password, remember) => request({ action: 'setPassword', name, password, remember }),
     setStartTime: (token, startTime) => request({ action: 'setStartTime', token, startTime }),

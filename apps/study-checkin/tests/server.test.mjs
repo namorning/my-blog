@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { idProblem, START_TIMES } from '../account.js';
+import { idProblem, nameProblem, START_TIMES } from '../account.js';
 import { createDayLookup } from '../calendar.js';
 import { summarize } from '../logic.js';
 
@@ -174,7 +174,7 @@ function createServer({ settings = {}, tables = {}, now = START, secret = SECRET
     // 토큰은 서버와 따로 계산해, 서명 형식이 바뀌면 테스트가 알아채게 한다
     post: (body, id = 'm1') => send({ token: tokenOf(id), ...body }),
     login: (name = 'A', password = PASSWORD, action = 'login') => send({ action, name, password, remember: true }),
-    signup: (name, extra = {}) => send({ action: 'signup', name, password: PASSWORD, invite: INVITE, ...extra }),
+    signup: (name, extra = {}) => send({ action: 'signup', name, displayName: name, password: PASSWORD, invite: INVITE, ...extra }),
     checkId: (name, code = INVITE) => send({ action: 'checkId', name, invite: code }),
     memberRows: () => sheets.get('멤버').rows.slice(1).map((row) => [...row]),
     passwordCell: (row = 2) => sheets.get('멤버').rows[row - 1][5],
@@ -384,6 +384,31 @@ describe('가입', () => {
     assert.equal(server.send({ action: 'status', token: result.token }).data.me, 'm3');
     assert.equal(server.login('가나_1').data.me, 'm3');
     assert.deepEqual(server.log.slice(0, 4), ['lock 5000', 'write', 'flush', 'release']);
+  });
+  test('아이디로 로그인하고 응답에는 이름만 나온다', () => {
+    const server = createServer();
+    const { data, token } = server.signup('login-id', { displayName: ' 가나 ' });
+    assert.equal(server.memberRows().at(-1)[6], '가나');
+    assert.equal(data.members.at(-1).name, '가나');
+    assert.equal(server.login('login-id').data.me, 'm3');
+    assert.deepEqual(server.login('가나'), BAD_LOGIN);
+    for (const result of [data, server.send({ action: 'status', token }), server.login()]) {
+      assert.ok(!JSON.stringify(result).includes('login-id'));
+    }
+  });
+  test('이름 칸이 빈 줄은 아이디를 이름으로 쓴다', () => {
+    assert.equal(createServer().login().data.members[0].name, 'A');
+  });
+  test('이름은 형식이 맞아야 하고 이미 쓰는 이름은 받지 않으며, 화면과 서버의 규칙이 같다', () => {
+    for (const name of ['가', 'x'.repeat(12), '0012', '-1', '', ' ', 'x'.repeat(13), '가 나', '=1+1', '<b>']) {
+      const server = createServer();
+      assert.equal(server.signup('new-id', { displayName: name }).ok, nameProblem(name) === '', name);
+      if (nameProblem(name) === '') assert.equal(server.memberRows().at(-1)[6], name);
+    }
+    for (const displayName of [undefined, null, 12]) assert.equal(code(createServer().signup('new-id', { displayName })), 'BAD_NAME');
+    const server = createServer();
+    assert.equal(code(server.signup('new-id', { displayName: 'a' })), 'NAME_TAKEN');
+    assert.equal(server.memberRows().length, 2);
   });
   test('첫 멤버도 가입할 수 있다', () => {
     assert.equal(createServer({ tables: { '멤버': [] } }).signup('첫멤버').data.me, 'm1');

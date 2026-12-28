@@ -31,7 +31,7 @@ describe('요청', () => {
 describe('요청 본문', () => {
   const cases = [
     ['checkId', ['A', 'code'], { action: 'checkId', name: 'A', invite: 'code' }],
-    ['signup', ['A', 'pass', 'code', true], { action: 'signup', name: 'A', password: 'pass', invite: 'code', remember: true }],
+    ['signup', ['A', '가', 'pass', 'code', true], { action: 'signup', name: 'A', displayName: '가', password: 'pass', invite: 'code', remember: true }],
     ['login', ['A', 'pass', false], { action: 'login', name: 'A', password: 'pass', remember: false }],
     ['setPassword', ['A', 'pass', true], { action: 'setPassword', name: 'A', password: 'pass', remember: true }],
     ['setStartTime', ['t', '20:00'], { action: 'setStartTime', token: 't', startTime: '20:00' }],
@@ -71,7 +71,7 @@ describe('오류', () => {
     rejects(make(reply({ ok: true, data: DATA })).checkin('t'), 'BAD_RESPONSE', false)));
   test('로그인 응답에 토큰이, 일정 응답에 저장한 상태가 없으면 성공으로 보지 않는다', async () => {
     await rejects(make(reply({ ok: true, data: DATA })).login('A', 'pass'), 'BAD_RESPONSE', false);
-    await rejects(make(reply({ ok: true, data: DATA })).signup('A', 'pass', 'code', false), 'BAD_RESPONSE', false);
+    await rejects(make(reply({ ok: true, data: DATA })).signup('A', '가', 'pass', 'code', false), 'BAD_RESPONSE', false);
     await rejects(make(reply({ ok: true })).checkId('A', 'code'), 'BAD_RESPONSE', false);
     await rejects(make(reply({ ok: true, data: DATA })).plan('t', '2026-12-30', '참석'), 'BAD_RESPONSE', false);
   });
@@ -124,10 +124,12 @@ describe('체험 모드 서버', () => {
     const api = make(createDemoFetch(''), 5000);
     await assert.rejects(api.checkId('A1', 'wrong'), { code: 'BAD_INVITE' });
     assert.equal((await api.checkId('a1', DEMO_INVITE)).available, true);
-    const { token, data } = await api.signup('A1', 'my-pass', DEMO_INVITE, false);
+    const { token, data } = await api.signup('A1', 'D', 'my-pass', DEMO_INVITE, false);
     assert.equal(data.members.find((m) => m.id === data.me).startTime, '');
     assert.equal((await api.checkId('a1', DEMO_INVITE)).available, false);
-    await assert.rejects(api.signup('a1', 'my-pass', DEMO_INVITE, false), { code: 'ID_TAKEN' });
+    assert.equal(data.members.at(-1).name, 'D');
+    await assert.rejects(api.signup('a1', 'E', 'my-pass', DEMO_INVITE, false), { code: 'ID_TAKEN' });
+    await assert.rejects(api.signup('A2', 'd', 'my-pass', DEMO_INVITE, false), { code: 'NAME_TAKEN' });
     await assert.rejects(api.checkin(token), { code: 'NEED_START_TIME' });
     await assert.rejects(api.setStartTime(token, '23:00'), { code: 'BAD_REQUEST' });
     await api.setStartTime(token, '20:00');

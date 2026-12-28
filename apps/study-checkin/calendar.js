@@ -2,11 +2,10 @@
 // 달은 'YYYY-MM', 날짜는 'YYYY-MM-DD' 문자열이다. 입력을 바꾸지 않는다.
 import { addDays, isLate, memberEntries, weekStart } from './logic.js';
 
-export const DAYS_SHOWN = 4; // 4일 보기의 칸 수
 const RELATIVE_DAYS = ['오늘', '내일', '모레', '글피'];
 
-// start부터 이어지는 4일
-export const dayRange = (start) => Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(start, i));
+// date가 든 주의 월요일부터 일요일까지
+export const weekDates = (date) => Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i));
 
 // 오늘부터 3일 뒤까지의 이름. 그 밖의 날은 ''
 export const relativeDay = (date, today) => (
@@ -21,8 +20,7 @@ export function shiftMonth(month, count) {
 export function monthWeeks(month) {
   const weeks = [];
   for (let day = weekStart(`${month}-01`); day.slice(0, 7) <= month; day = addDays(day, 7)) {
-    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(day, i))
-      .map((date) => (date.startsWith(month) ? date : '')));
+    weeks.push(weekDates(day).map((date) => (date.startsWith(month) ? date : '')));
   }
   return weeks;
 }
@@ -46,7 +44,7 @@ export const rosterOf = (data) => data.members
 
 // 날짜를 받아 그날 기록이 있는 멤버의 상태를 돌려주는 함수를 만든다.
 // 표시도 입장도 없는 멤버와 참여 기간 밖의 멤버는 뺀다.
-// status: ok(입장) late(지각) planned(참여예정) off(휴무) absent(불참)
+// status: ok(참여) late(지각) planned(참여예정) off(휴무) absent(결석)
 export function createDayLookup(data) {
   const people = data.members.map((member) => ({
     member,

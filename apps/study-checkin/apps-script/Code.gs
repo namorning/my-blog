@@ -20,6 +20,7 @@ const SHORT_TOKEN_MS = DAY_MS / 2;
 const MAX_FAILURES = 5;
 const BLOCK_SECONDS = 600;
 const ID_PATTERN = /^[가-힣A-Za-z0-9_-]{2,12}$/;
+const NAME_PATTERN = /^[가-힣A-Za-z0-9_-]{1,12}$/;
 const FIRST_START_MINUTES = 18 * 60;
 const LAST_START_MINUTES = 22 * 60;
 const MIN_INVITE_LENGTH = 8;
@@ -30,7 +31,7 @@ const SECRET_PROPERTY = 'SECRET_KEY';
 const PASSWORD_PATTERN = /^[0-9a-f]{32}\.[\w-]{43}=?$/;
 
 const HEADERS = {
-  '멤버': ['멤버ID', '아이디', '시작시각', '참여시작일', '참여종료일', '비밀번호'],
+  '멤버': ['멤버ID', '아이디', '시작시각', '참여시작일', '참여종료일', '비밀번호', '이름'],
   '입장': ['날짜', '멤버ID', '입장시각', '시작시각', '메모'],
   '일정': ['날짜', '멤버ID', '상태', '변경시각'],
   '벌금조정': ['날짜', '멤버ID', '종류', '금액', '메모'],
@@ -151,23 +152,25 @@ function withLock_(action) {
 /** 초대 코드가 맞을 때만 아이디가 있는지 알려 준다. */
 function isIdAvailable_(book, request, now) {
   checkInvite_(readRawSettings_(book), request.invite, now);
-  return !readMembers_(book).names[idKey_(readNewId_(request.name))];
+  return !readMembers_(book).loginIds[idKey_(readNewId_(request.name))];
 }
 
-/** 겹치는 아이디 확인과 추가를 잠금 안에서 한 번에 처리해, 동시에 가입해도 하나만 만든다. */
+/** 겹치는 아이디와 이름 확인, 추가를 잠금 안에서 한 번에 처리해, 동시에 가입해도 하나만 만든다. */
 function signUp_(book, request, now) {
   const raw = readRawSettings_(book);
   checkInvite_(raw, request.invite, now);
-  const name = readNewId_(request.name);
+  const loginId = readNewId_(request.name);
+  const name = readNewName_(request.displayName);
   const password = readPassword_(request.password);
   readSettings_(book, raw, []); // 설정이 잘못됐으면 줄을 추가하기 전에 멈춘다
   return withLock_(function () {
     const before = readMembers_(book);
-    if (before.names[idKey_(name)]) throw fail_('ID_TAKEN', '이미 있는 아이디입니다. 다른 아이디를 입력해 주세요.');
+    if (before.loginIds[idKey_(loginId)]) throw fail_('ID_TAKEN', '이미 있는 아이디입니다. 다른 아이디를 입력해 주세요.');
+    if (before.names[idKey_(name)]) throw fail_('NAME_TAKEN', '이미 있는 이름입니다. 구분할 수 있게 다르게 적어 주세요.');
     const id = nextMemberId_(book);
-    appendText_(getSheet_(book, '멤버'), [id, name, '', now.date, '', createStored_(id, password)]);
+    appendText_(getSheet_(book, '멤버'), [id, loginId, '', now.date, '', createStored_(id, password), name]);
     SpreadsheetApp.flush();
-    CacheService.getScriptCache().remove(loginKey_(name));
+    CacheService.getScriptCache().remove(loginKey_(loginId));
     const members = readMembers_(book);
     return { members: members, account: findAccount_(members, id) };
   });
@@ -201,9 +204,17 @@ function inviteCode_(raw) {
 }
 
 function readNewId_(value) {
-  const name = normalizeText_(value).trim();
-  if (!ID_PATTERN.test(name)) {
+  const loginId = normalizeText_(value).trim();
+  if (!ID_PATTERN.test(loginId)) {
     throw fail_('BAD_ID', '아이디는 한글, 영문, 숫자, _, -로 2~12자로 입력해 주세요.');
+  }
+  return loginId;
+}
+
+function readNewName_(value) {
+  const name = normalizeText_(value).trim();
+  if (!NAME_PATTERN.test(name)) {
+    throw fail_('BAD_NAME', '이름은 한글, 영문, 숫자, _, -로 1~12자로 입력해 주세요.');
   }
   return name;
 }
@@ -256,18 +267,18 @@ function requireStartTime_(member) {
  * 시도 횟수를 동시에 우회하거나 비밀번호를 두 번 정하지 못하게 모두 잠금 안에서 처리한다.
  */
 function login_(book, request, now) {
-  const name = normalizeText_(request.name).trim();
-  if (!name) throw fail_('BAD_REQUEST', '아이디를 입력해 주세요.');
+  const loginId = normalizeText_(request.name).trim();
+  if (!loginId) throw fail_('BAD_REQUEST', '아이디를 입력해 주세요.');
   const password = readPassword_(request.password);
   return withLock_(function () {
     const members = readMembers_(book);
-    if (members.duplicates[idKey_(name)]) {
+    if (members.duplicates[idKey_(loginId)]) {
       throw fail_('DUPLICATE_NAME', '같은 아이디가 둘 이상 등록되어 로그인할 수 없습니다. 총무에게 알려 주세요.');
     }
-    const account = members.accounts.find(function (a) { return idKey_(a.member.name) === idKey_(name); });
+    const account = members.accounts.find(function (a) { return idKey_(a.loginId) === idKey_(loginId); });
     const usable = account && !isEnded_(account, now);
     const cache = CacheService.getScriptCache();
-    const cacheKey = loginKey_(name);
+    const cacheKey = loginKey_(loginId);
 
     if (usable && !account.stored) {
       requireValidRow_(account);
@@ -294,8 +305,8 @@ function login_(book, request, now) {
   });
 }
 
-function loginKey_(name) {
-  return 'login:' + hmac_(['name', idKey_(name)]);
+function loginKey_(loginId) {
+  return 'login:' + hmac_(['name', idKey_(loginId)]);
 }
 
 function readPassword_(value) {
@@ -383,7 +394,7 @@ function normalizeText_(value) {
   return typeof value === 'string' ? value.normalize('NFC') : '';
 }
 
-/** 대소문자만 다른 아이디를 같은 것으로 본다. 앞의 글자는 객체의 기본 속성과 겹치지 않게 한다. */
+/** 대소문자만 다른 아이디나 이름을 같은 것으로 본다. 앞의 글자는 객체의 기본 속성과 겹치지 않게 한다. */
 function idKey_(name) {
   return 'name:' + name.toLowerCase();
 }
@@ -543,32 +554,34 @@ function readSettings_(book, raw, warnings) {
 }
 
 /**
- * list: 올바른 멤버. 응답에 그대로 넣으므로 비밀번호 칸을 담지 않는다. startTime이 ''이면 아직 정하는 중이다.
- * accounts: 모든 줄의 멤버와 비밀번호 칸(stored), 행 번호, 올바른 줄인지(valid). 서버 안에서만 쓴다.
- * ids, names, duplicates: 형식이 잘못된 줄까지 포함한 멤버ID, 아이디, 두 번 이상 나온 아이디.
+ * list: 올바른 멤버. 응답에 그대로 넣으므로 아이디와 비밀번호 칸을 담지 않는다. 이름 칸이 비었으면 아이디를 이름으로 쓴다. startTime이 ''이면 아직 정하는 중이다.
+ * accounts: 모든 줄의 멤버와 아이디(loginId), 비밀번호 칸(stored), 행 번호, 올바른 줄인지(valid). 서버 안에서만 쓴다.
+ * ids, loginIds, names, duplicates: 형식이 잘못된 줄까지 포함한 멤버ID, 아이디, 이름, 두 번 이상 나온 아이디.
  */
 function readMembers_(book) {
-  const result = { list: [], accounts: [], ids: {}, names: {}, duplicates: {}, warnings: [] };
+  const result = { list: [], accounts: [], ids: {}, loginIds: {}, names: {}, duplicates: {}, warnings: [] };
   readRows_(book, '멤버').forEach(function (row) {
     const id = String(row.values[0]).trim();
+    const loginId = normalizeText_(String(row.values[1])).trim();
     const startTime = isBlank_(row.values[2]) ? '' : toTime_(row.values[2], row.display[2], book);
     const member = {
       id: id,
-      name: normalizeText_(String(row.values[1])).trim(),
+      name: normalizeText_(String(row.values[6])).trim() || loginId,
       startTime: startTime && startTime.slice(0, 5),
       from: toDate_(row.values[3], book),
       to: isBlank_(row.values[4]) ? '' : toDate_(row.values[4], book),
     };
     const stored = String(row.values[5]).trim();
-    const valid = Boolean(id && !result.ids['id:' + id] && member.name && member.startTime !== null && member.from
+    const valid = Boolean(id && !result.ids['id:' + id] && loginId && member.startTime !== null && member.from
       && member.to !== null && (!member.to || member.to >= member.from));
     if (id) result.ids['id:' + id] = true;
-    if (member.name) {
-      const key = idKey_(member.name);
-      if (result.names[key]) result.duplicates[key] = member.name;
-      result.names[key] = true;
+    if (loginId) {
+      const key = idKey_(loginId);
+      if (result.loginIds[key]) result.duplicates[key] = loginId;
+      result.loginIds[key] = true;
     }
-    result.accounts.push({ member: member, stored: stored, row: row.row, valid: valid });
+    if (member.name) result.names[idKey_(member.name)] = true;
+    result.accounts.push({ member: member, loginId: loginId, stored: stored, row: row.row, valid: valid });
     if (valid) result.list.push(member);
     else warnRow_(result.warnings, '멤버', row);
     if (stored && !PASSWORD_PATTERN.test(stored)) {
