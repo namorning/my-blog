@@ -1,7 +1,7 @@
 // 달력 상태와 기간 계산 테스트(node:test)
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDayLookup, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth, shortNames, weekDates } from '../calendar.js';
+import { createDayLookup, leaveTarget, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth, shortNames, weekDates } from '../calendar.js';
 import { addDays } from '../logic.js';
 
 const A = { id: 'm1', name: 'A', startTime: '20:00', from: '2026-12-21', to: '' };
@@ -114,7 +114,7 @@ describe('달력 상태', () => {
   test('가장 이른 입장을 분까지, 그때의 시작 시간으로 판단해 돌려준다', () => {
     const entries = [entry(PAST, '20:30', '19:30'), entry(PAST, '19:31:10', '19:30')];
     assert.deepEqual(createDayLookup(makeData({ entries }))(PAST), [
-      { id: 'm1', name: 'A', status: 'ok', time: '19:31' },
+      { id: 'm1', name: 'A', status: 'ok', time: '19:31', leaveTime: '' },
     ]);
   });
   test('달과 해가 바뀌어도 날짜로만 판단한다', () => {
@@ -128,6 +128,25 @@ describe('달력 상태', () => {
     createDayLookup(data)(PAST);
     shortNames(data.members);
     assert.deepEqual(data, copy);
+  });
+});
+
+test('퇴장 시각을 분까지 돌려주고, 옛 서버처럼 값이 없어도 동작한다', () => {
+  const entries = [{ ...entry('2026-12-23'), leaveTime: '22:31:40' }, entry('2026-12-24')];
+  const lookup = createDayLookup(makeData({ entries }));
+  assert.equal(lookup('2026-12-23')[0].leaveTime, '22:31');
+  assert.equal(lookup('2026-12-24')[0].leaveTime, '');
+});
+
+describe('leaveTarget', () => {
+  const target = (overrides) => leaveTarget(A, makeData(overrides))?.date ?? null;
+  const both = [entry('2026-12-27'), entry(TODAY)];
+  test('오늘 입장이 있으면 오늘', () => assert.equal(target({ time: '22:30:00', entries: both }), TODAY));
+  test('입장이 없으면 null', () => assert.equal(target({ time: '22:30:00', entries: [entry('2026-12-27')] }), null));
+  test('새벽 6시 전에는 어제 입장까지 본다', () => {
+    assert.equal(target({ time: '00:10:00', entries: [entry('2026-12-27')] }), '2026-12-27');
+    assert.equal(target({ time: '06:00:00', entries: [entry('2026-12-27')] }), null);
+    assert.equal(target({ time: '00:10:00', entries: [entry('2026-12-26')] }), null);
   });
 });
 

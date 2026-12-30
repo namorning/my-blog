@@ -71,6 +71,13 @@ describe('requiredCount', () => {
   test('다른 주의 공휴일은 세지 않는다', () => {
     assert.equal(count([holiday('2026-12-20'), holiday('2026-12-28')]), 4);
   });
+  test('주말 공휴일은 줄이지 않고, 평일 공휴일은 날마다 줄인다', () => {
+    assert.equal(count([holiday('2026-12-26'), holiday('2026-12-27')]), 4);
+    assert.equal(count([holiday('2026-12-24'), holiday('2026-12-25'), holiday('2026-12-26')]), 2);
+  });
+  test('멤버를 적은 줄은 주말이어도 본인을 줄인다', () => {
+    assert.equal(count([holiday('2026-12-26', 'm1')]), 3);
+  });
   test('일정에 표시한 개인 휴무는 줄이지 않는다', () => {
     const plans = [{ date: '2026-12-22', memberId: 'm1', status: '휴무' }];
     assert.equal(requiredCount(A, '2026-12-21', makeData({ plans })), 4);
@@ -163,7 +170,29 @@ describe('현황', () => {
     assert.equal(person.week.count, 1);
   });
   test('이번 주 횟수는 월요일부터 센다', () => {
-    assert.deepEqual(first({ entries: days(26, 27, 28) }).week, { count: 1, required: 4 });
+    assert.deepEqual(first({ entries: days(26, 27, 28) }).week, { count: 1, required: 4, late: 0, absent: 0, off: 0 });
+  });
+  const off = (date) => ({ date, memberId: 'm1', status: '휴무' });
+  test('이번 주 지각과 휴무를 센다. 휴무로 표시했어도 입장한 날은 참석이다', () => {
+    const { week } = first({
+      today: '2026-12-31',
+      settings: { ...makeData().settings, graceMinutes: 0 },
+      entries: [entry('2026-12-28', '20:00:59'), entry('2026-12-29', '20:01:00')],
+      plans: [off('2026-12-29'), off('2026-12-30'), off('2027-01-01'), off('2027-01-04'), off('2026-12-27')],
+    });
+    assert.deepEqual(week, { count: 2, required: 4, late: 1, absent: 0, off: 2 });
+  });
+  test('이번 주 결석은 남은 날에 모두 와도 못 채울 때부터 세고, 벌금은 주가 끝나야 더한다', () => {
+    const week = (today, entries = [entry('2026-12-28')]) => first({ today, entries, members: [{ ...A, from: '2026-12-28' }] });
+    assert.equal(week('2027-01-01').week.absent, 0); // 1회 + 금토일 3일
+    assert.equal(week('2027-01-02').week.absent, 1);
+    assert.equal(week('2027-01-02', [entry('2026-12-28'), entry('2027-01-02')]).week.absent, 1); // 오늘 이미 입장
+    assert.equal(week('2027-01-03').week.absent, 2);
+    assert.equal(week('2027-01-03').balance, 0);
+    assert.equal(week('2027-01-04').balance, 2100);
+  });
+  test('주 중간에 들어온 주는 결석으로 세지 않는다', () => {
+    assert.equal(first({ today: '2027-01-03', members: [{ ...A, from: '2026-12-29' }] }).week.absent, 0);
   });
   test('입력을 바꾸지 않는다', () => {
     const data = makeData({ entries: days(23, 21), adjustments: [adjust('이월', 100)], holidays: [holiday('2026-12-25')] });

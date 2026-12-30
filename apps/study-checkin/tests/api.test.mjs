@@ -36,6 +36,7 @@ describe('요청 본문', () => {
     ['setPassword', ['A', 'pass', true], { action: 'setPassword', name: 'A', password: 'pass', remember: true }],
     ['setStartTime', ['t', '20:00'], { action: 'setStartTime', token: 't', startTime: '20:00' }],
     ['status', ['t'], { action: 'status', token: 't' }],
+    ['leave', ['t'], { action: 'leave', token: 't' }],
     ['plan', ['t', '2026-12-30', ''], { action: 'plan', token: 't', date: '2026-12-30', status: '' }],
   ];
   for (const [method, args, expected] of cases) {
@@ -43,7 +44,7 @@ describe('요청 본문', () => {
       let body;
       await make(async (_url, options) => {
         body = JSON.parse(options.body);
-        return reply({ ok: true, token: 't', available: true, plan: { date: '2026-12-30', status: '' }, data: DATA })();
+        return reply({ ok: true, token: 't', available: true, leave: { date: '2026-12-28', time: '22:30:00' }, plan: { date: '2026-12-30', status: '' }, data: DATA })();
       })[method](...args);
       assert.deepEqual(body, expected);
     });

@@ -660,7 +660,7 @@ describe('입장', () => {
     const server = createServer();
     const result = server.post({ action: 'checkin', memberId: 'm2', time: '01:00', date: '2000-01-01' });
     assert.deepEqual(result.checkin, { date: '2026-12-28', time: '20:02:11', already: false });
-    assert.deepEqual(result.data.entries, [{ date: '2026-12-28', memberId: 'm1', time: '20:02:11', startTime: '20:00' }]);
+    assert.deepEqual(result.data.entries, [{ date: '2026-12-28', memberId: 'm1', time: '20:02:11', startTime: '20:00', leaveTime: '' }]);
     assert.deepEqual([...server.entries()[0]], ['2026-12-28', 'm1', '20:02:11', '20:00']);
     assert.deepEqual(server.sheets.get('입장').formats, [{ row: 2, column: 1, height: 1, width: 4, format: '@' }]);
   });
@@ -809,10 +809,67 @@ describe('일정 변경', () => {
   });
   test('개인 휴무는 필수 횟수와 벌금을 바꾸지 않는다', () => {
     const server = createServer();
-    const before = summarize(server.post({ action: 'status' }).data);
+    const fines = (data) => summarize(data).map(({ week, items, balance }) => [week.required, items, balance]);
+    const before = fines(server.post({ action: 'status' }).data);
     const { data } = change(server, '2026-12-30', '휴무');
     assert.deepEqual(data.holidays, []);
-    assert.deepEqual(summarize(data), before);
+    assert.deepEqual(fines(data), before);
+  });
+});
+
+describe('퇴장', () => {
+  const enter = (server, at = START) => { server.clock.now = at; server.post({ action: 'checkin' }); };
+  test('오늘 입장한 줄에 서버 시각을 텍스트로 적고, 나머지 칸은 그대로 둔다', () => {
+    const server = createServer();
+    enter(server);
+    server.clock.now = '2026-12-28T22:31:05+09:00';
+    server.log.length = 0;
+    const result = server.post({ action: 'leave', memberId: 'm2', time: '01:00' });
+    assert.deepEqual(result.leave, { date: '2026-12-28', time: '22:31:05' });
+    assert.equal(result.data.entries[0].leaveTime, '22:31:05');
+    assert.deepEqual(server.log, ['lock 5000', 'write', 'flush', 'release']);
+    const row = server.entries()[0];
+    assert.deepEqual([...row.slice(0, 4), row[5]], ['2026-12-28', 'm1', '20:02:11', '20:00', '22:31:05']);
+    assert.ok(server.sheets.get('입장').isText(2, 6));
+  });
+  test('다시 누르면 마지막 시각으로 바꾸고 줄은 늘지 않는다', () => {
+    const server = createServer();
+    enter(server);
+    server.clock.now = '2026-12-28T21:00:00+09:00';
+    server.post({ action: 'leave' });
+    server.clock.now = '2026-12-28T22:40:00+09:00';
+    assert.equal(server.post({ action: 'leave' }).data.entries[0].leaveTime, '22:40:00');
+    assert.equal(server.entries().length, 1);
+  });
+  test('입장하지 않았으면 거절한다', () => {
+    const server = createServer();
+    server.post({ action: 'checkin' }, 'm2');
+    assert.equal(failure(server.post({ action: 'leave' })), 'NOT_ENTERED');
+    assert.equal(server.entries()[0][5], undefined);
+  });
+  test('자정을 넘기면 6시 전까지 어제 입장에 적는다', () => {
+    const server = createServer();
+    enter(server);
+    server.clock.now = '2026-12-29T00:10:00+09:00';
+    assert.deepEqual(server.post({ action: 'leave' }).leave, { date: '2026-12-28', time: '00:10:00' });
+    server.clock.now = '2026-12-29T06:00:00+09:00';
+    assert.equal(failure(server.post({ action: 'leave' })), 'NOT_ENTERED');
+  });
+  test('같은 날 줄이 둘이면 화면이 쓰는 가장 이른 줄에 적는다', () => {
+    const server = createServer({
+      now: '2026-12-28T22:30:00+09:00',
+      tables: { '입장': [['2026-12-28', 'm1', '20:30', '20:00'], ['2026-12-28', 'm1', '20:01', '20:00']] },
+    });
+    server.post({ action: 'leave' });
+    assert.equal(server.entries()[0][5], undefined);
+    assert.equal(server.entries()[1][5], '22:30:00');
+  });
+  test('퇴장 칸이 잘못돼도 입장은 쓰고 알린다', () => {
+    const { data } = createServer({
+      tables: { '입장': [['2026-12-28', 'm1', '20:01', '20:00', '', '늦게']] },
+    }).post({ action: 'status' });
+    assert.equal(data.entries[0].leaveTime, '');
+    assert.deepEqual(data.warnings, ['입장 시트 2행을 확인해 주세요']);
   });
 });
 
@@ -846,7 +903,7 @@ describe('시트 읽기', () => {
       tables: { '입장': [[dateCell('2026-12-22T00:00:00-05:00', '12/22'), 'm1', dateCell('2026-12-22T20:03:00-05:00', '저녁'), '20:00']] },
     });
     const { data } = server.post({ action: 'status' });
-    assert.deepEqual(data.entries, [{ date: '2026-12-22', memberId: 'm1', time: '20:03:00', startTime: '20:00' }]);
+    assert.deepEqual(data.entries, [{ date: '2026-12-22', memberId: 'm1', time: '20:03:00', startTime: '20:00', leaveTime: '' }]);
   });
   test('정산시작일 이전과 미래 날짜의 벌금조정을 알린다', () => {
     const { data } = createServer({
