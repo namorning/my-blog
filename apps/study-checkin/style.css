@@ -294,6 +294,8 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 /* ── 벌금 내역과 규칙 ── */
 .roster summary { width: fit-content; padding: 6px 0 0; color: var(--accent); font-size: 0.875rem; cursor: pointer; }
 .rules ul { margin: 4px 0 0; padding-left: 1.25rem; }
+.fine-print { margin: 12px 0 0; font-size: 0.75rem; }
+.fine-print a { color: var(--muted); }
 .items { margin: 0; padding: 4px 12px; border-radius: 6px; background: var(--surface); list-style: none; font-size: 0.875rem; }
 .items li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-variant-numeric: tabular-nums; }
 

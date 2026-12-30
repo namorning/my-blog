@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>개인정보 안내 - 저녁 스터디</title>
+  <link rel="icon" href="data:,">
+  <script>
+    // 블로그와 같은 테마 설정을 읽어 화면이 그려지기 전에 적용한다(읽기만 함)
+    try {
+      const theme = localStorage.getItem('theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="style.css?v=20261230-2">
+</head>
+<body>
+  <main class="app">
+    <h1 class="title">개인정보 안내</h1>
+    <section class="rules">
+      <h2 class="section-title">저장하는 것</h2>
+      <ul>
+        <li>가입할 때 적은 아이디와 이름, 시작 시간, 알아볼 수 없게 바꾼 비밀번호</li>
+        <li>입장과 퇴장 시각, 일정, 벌금 기록</li>
+        <li>구글 계정 번호와 구글에 표시되는 이름</li>
+      </ul>
+    </section>
+    <section class="rules">
+      <h2 class="section-title">구글 미트 기록</h2>
+      <ul>
+        <li>퇴장 시각을 자동으로 적으려고 스터디 방에 누가 언제 들어오고 나갔는지 읽습니다.</li>
+        <li>대화 내용, 녹화, 자막은 읽지 않습니다.</li>
+      </ul>
+    </section>
+    <section class="rules">
+      <h2 class="section-title">쓰는 곳</h2>
+      <ul>
+        <li>스터디 출석과 벌금을 계산하는 데만 씁니다. 팔거나 광고에 쓰지 않습니다.</li>
+        <li>총무의 구글 시트에 저장합니다. 이름, 입장과 퇴장 시각, 일정, 벌금은 로그인한 스터디원에게 보입니다.</li>
+        <li>지우고 싶으면 총무에게 말해 주세요.</li>
+      </ul>
+    </section>
+    <p><a href="./">스터디 페이지로 돌아가기</a></p>
+  </main>
+</body>
+</html>
