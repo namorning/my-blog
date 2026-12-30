@@ -13,6 +13,7 @@ const LOCK_WAIT_MS = 5000;
 const MEET_PREFIX = 'https://meet.google.com/';
 const ADJUSTMENT_TYPES = ['납부', '면제', '이월'];
 const PLAN_STATUSES = ['참석', '휴무'];
+const LEAVE_UNTIL = '06:00'; // 이 시각 전에 누른 퇴장은 어제 입장에도 적을 수 있다
 const PLAN_DAYS = 60; // 오늘부터 며칠 뒤까지 일정을 바꿀 수 있는지
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LONG_TOKEN_MS = 90 * DAY_MS; // 자동 로그인
@@ -32,7 +33,7 @@ const PASSWORD_PATTERN = /^[0-9a-f]{32}\.[\w-]{43}=?$/;
 
 const HEADERS = {
   '멤버': ['멤버ID', '아이디', '시작시각', '참여시작일', '참여종료일', '비밀번호', '이름'],
-  '입장': ['날짜', '멤버ID', '입장시각', '시작시각', '메모'],
+  '입장': ['날짜', '멤버ID', '입장시각', '시작시각', '메모', '퇴장시각'],
   '일정': ['날짜', '멤버ID', '상태', '변경시각'],
   '벌금조정': ['날짜', '멤버ID', '종류', '금액', '메모'],
   '공휴일': ['날짜', '멤버ID', '메모'],
@@ -45,7 +46,7 @@ const DEFAULT_SETTINGS = [
   ['주필수횟수', '4'],
   ['지각벌금', '500'],
   ['결석벌금', '700'],
-  ['지각유예분', '5'],
+  ['지각유예분', '0'],
   ['입장가능시각', '18:00'],
 ];
 
@@ -112,6 +113,8 @@ function handle_(e) {
   const result = { ok: true };
   if (request.action === 'checkin') {
     result.checkin = checkIn_(book, member, now);
+  } else if (request.action === 'leave') {
+    result.leave = leave_(book, member, now);
   } else if (request.action === 'plan') {
     result.plan = changePlan_(book, member, request.date, request.status, now);
   } else if (request.action === 'setStartTime') {
@@ -426,6 +429,30 @@ function firstEntryTime_(book, member, now) {
     .sort()[0];
 }
 
+/** 오늘 입장한 줄에 퇴장 시각을 적는다. 다시 누르면 마지막 시각으로 바꾼다. 벌금과는 관계없다. */
+function leave_(book, member, now) {
+  return withLock_(function () {
+    const rows = readRows_(book, '입장').map(function (row) {
+      return {
+        row: row.row,
+        date: toDate_(row.values[0], book),
+        memberId: String(row.values[1]).trim(),
+        time: toTime_(row.values[2], row.display[2], book),
+      };
+    }).filter(function (entry) { return entry.memberId === member.id && entry.time; });
+    // 화면은 하루에 가장 이른 줄만 쓰므로 그 줄에 적는다
+    const find = function (date) {
+      return rows.filter(function (entry) { return entry.date === date; })
+        .sort(function (a, b) { return a.time < b.time ? -1 : 1; })[0];
+    };
+    const target = find(now.date) || (now.time < LEAVE_UNTIL ? find(addDays_(now.date, -1)) : null);
+    if (!target) throw fail_('NOT_ENTERED', '입장 기록이 없어 퇴장을 기록하지 않았습니다.');
+    writeText_(getSheet_(book, '입장'), target.row, HEADERS['입장'].indexOf('퇴장시각') + 1, [now.time]);
+    SpreadsheetApp.flush();
+    return { date: target.date, time: now.time };
+  });
+}
+
 /** status가 ''이면 미정으로 되돌린다. 같은 날 같은 멤버는 한 줄만 남긴다. */
 function changePlan_(book, member, date, status, now) {
   requireStartTime_(member);
@@ -603,7 +630,13 @@ function readEntries_(book, members, today, settings, warnings) {
       memberId: String(row.values[1]).trim(),
       time: toTime_(row.values[2], row.display[2], book),
       startTime: startTime && startTime.slice(0, 5),
+      leaveTime: isBlank_(row.values[5]) ? '' : toTime_(row.values[5], row.display[5], book),
     };
+    // 퇴장은 참고용이라 잘못 적혀 있어도 입장은 그대로 쓰고 알리기만 한다
+    if (entry.leaveTime === null) {
+      entry.leaveTime = '';
+      warnRow_(warnings, '입장', row);
+    }
     const valid = entry.date && entry.date <= today && entry.time && entry.startTime
       && (!members || members.ids['id:' + entry.memberId]);
     if (!valid) {
