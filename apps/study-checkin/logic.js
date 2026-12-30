@@ -26,12 +26,15 @@ export function weekStart(date) {
   return addDays(date, -daysFromMonday);
 }
 
+export const isWeekend = (date) => [0, 6].includes(new Date(toMs(date)).getUTCDay());
+
 // week은 그 주 월요일. 같은 날짜의 공휴일은 한 번만 센다.
+// 모두의 공휴일은 평일일 때만 횟수를 줄인다. 멤버를 적은 줄은 총무가 정한 예외라 요일을 가리지 않는다.
 // 멤버가 일정에 표시한 개인 휴무(data.plans)는 알림용이라 보지 않는다
 export function requiredCount(member, week, data) {
   const end = addDays(week, 6);
   const days = new Set(data.holidays
-    .filter((h) => (!h.memberId || h.memberId === member.id) && h.date >= week && h.date <= end)
+    .filter((h) => (h.memberId ? h.memberId === member.id : !isWeekend(h.date)) && h.date >= week && h.date <= end)
     .map((h) => h.date));
   return Math.max(0, data.settings.weeklyRequired - days.size);
 }
@@ -48,9 +51,32 @@ export function memberEntries(member, data) {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function countInWeek(entries, week) {
-  const end = addDays(week, 6);
-  return entries.filter((e) => e.date >= week && e.date <= end).length;
+const inWeek = (date, week) => date >= week && date <= addDays(week, 6);
+
+const countInWeek = (entries, week) => entries.filter((e) => inWeek(e.date, week)).length;
+
+// 결석은 처음부터 끝까지 참여할 수 있는 주만 본다
+const isFullWeek = (member, week, data) => week >= member.from && week >= data.settings.startDate
+  && (!member.to || member.to >= addDays(week, 6));
+
+// 이번 주 현황. count는 지각을 포함한 참여 횟수다.
+// absent는 남은 날에 모두 와도 채울 수 없는 횟수다. 벌금은 주가 끝난 뒤에 absentFines에서 더한다
+function weekStatus(member, entries, data) {
+  const week = weekStart(data.today);
+  const thisWeek = entries.filter((e) => inWeek(e.date, week));
+  const entered = new Set(thisWeek.map((e) => e.date));
+  const count = thisWeek.length;
+  const required = requiredCount(member, week, data);
+  let daysLeft = entered.has(data.today) ? 0 : 1;
+  for (let day = addDays(data.today, 1); inWeek(day, week); day = addDays(day, 1)) daysLeft += 1;
+  return {
+    count,
+    required,
+    late: thisWeek.filter((e) => isLate(e.time, e.startTime, data.settings.graceMinutes)).length,
+    absent: isFullWeek(member, week, data) ? Math.max(0, required - count - daysLeft) : 0,
+    off: data.plans.filter((p) => p.memberId === member.id && p.status === '휴무'
+      && inWeek(p.date, week) && !entered.has(p.date)).length,
+  };
 }
 
 function lateFines(entries, { startDate, graceMinutes, lateFee }) {
@@ -59,15 +85,13 @@ function lateFines(entries, { startDate, graceMinutes, lateFee }) {
     .map((e) => ({ type: '지각', date: e.date, amount: lateFee }));
 }
 
-// 처음부터 끝까지 참여할 수 있었고 이미 끝난 주만 계산한다
+// 이미 끝난 주만 계산한다
 function absentFines(member, entries, data) {
   const { startDate, absentFee } = data.settings;
   const from = member.from > startDate ? member.from : startDate;
   const fines = [];
-  let week = weekStart(from);
-  if (week < from) week = addDays(week, 7);
-  for (; addDays(week, 6) < data.today; week = addDays(week, 7)) {
-    if (member.to && member.to < addDays(week, 6)) break;
+  for (let week = weekStart(from); addDays(week, 6) < data.today; week = addDays(week, 7)) {
+    if (!isFullWeek(member, week, data)) continue;
     const count = Math.max(0, requiredCount(member, week, data) - countInWeek(entries, week));
     if (count) fines.push({ type: '결석', date: week, count, amount: count * absentFee });
   }
@@ -80,11 +104,10 @@ function adjustmentItems(member, data) {
     .map((a) => ({ type: a.type, date: a.date, amount: a.type === '이월' ? a.amount : -a.amount }));
 }
 
-// 멤버별 이번 주 횟수, 벌금 내역과 잔액.
+// 멤버별 이번 주 현황, 벌금 내역과 잔액.
 // 시작 시간을 아직 정하지 않은 멤버는 뺀다.
 // items의 amount는 더할 금액이 양수, 뺄 금액(납부·면제)이 음수다
 export function summarize(data) {
-  const week = weekStart(data.today);
   return data.members.filter((member) => member.startTime).map((member) => {
     const entries = memberEntries(member, data);
     const items = [
@@ -96,7 +119,7 @@ export function summarize(data) {
       id: member.id,
       name: member.name,
       active: member.from <= data.today && (!member.to || member.to >= data.today),
-      week: { count: countInWeek(entries, week), required: requiredCount(member, week, data) },
+      week: weekStatus(member, entries, data),
       items,
       balance: items.reduce((sum, item) => sum + item.amount, 0),
     };

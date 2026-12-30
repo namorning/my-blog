@@ -24,6 +24,7 @@ const HAS_RESULT = {
   setStartTime: (result) => isData(result.data),
   status: (result) => isData(result.data),
   checkin: (result) => isData(result.data) && typeof result.checkin?.time === 'string',
+  leave: (result) => isData(result.data) && typeof result.leave?.time === 'string',
   plan: (result) => isData(result.data) && typeof result.plan?.status === 'string',
 };
 
@@ -92,6 +93,7 @@ export function createApi({ endpoint, fetch, timeoutMs = TIMEOUT_MS }) {
     setStartTime: (token, startTime) => request({ action: 'setStartTime', token, startTime }),
     status: (token) => request({ action: 'status', token }),
     checkin: (token) => request({ action: 'checkin', token }),
+    leave: (token) => request({ action: 'leave', token }),
     // status: '참석' | '휴무' | ''(표시 지우기)
     plan: (token, date, status) => request({ action: 'plan', token, date, status }),
   };

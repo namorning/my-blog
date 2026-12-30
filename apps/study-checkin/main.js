@@ -6,11 +6,11 @@ import {
 } from './account.js';
 import { createApi } from './api.js';
 import {
-  createDayLookup, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth,
+  createDayLookup, leaveTarget, monthWeeks, planBlock, relativeDay, rosterOf, shiftMonth,
   shortNames, weekDates,
 } from './calendar.js';
 import { createDemoFetch, DEMO_INVITE, DEMO_NAME, DEMO_PASSWORD } from './demo.js';
-import { addDays, summarize } from './logic.js';
+import { addDays, requiredCount, summarize, weekStart } from './logic.js';
 import { createMemoryStorage, createSessionStore } from './session.js';
 
 const SLOW_MS = 5000;
@@ -21,7 +21,7 @@ const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 // 기호는 이름과 상태를 다 적을 수 없는 좁은 월 보기에서만 쓴다
 const STATES = {
   ok: { symbol: '✓', label: '참여' },
-  late: { symbol: '!', label: '지각' },
+  late: { symbol: '!', label: '참여(지각)' },
   planned: { symbol: '○', label: '참여예정' },
   off: { symbol: '–', label: '휴무' },
   absent: { symbol: '✕', label: '결석' },
@@ -37,6 +37,7 @@ const api = createApi(isDemo
 const $ = (id) => document.getElementById(id);
 const views = Object.fromEntries(['setup', 'login', 'signup', 'start', 'home'].map((name) => [name, $(`view-${name}`)]));
 const enterBtn = $('enter');
+const leaveBtn = $('leave');
 const END_TIME = '22:30'; // 모두 같은 종료 시각. 안내용이며 벌금 계산에는 쓰지 않는다
 const nameInput = $('login-name');
 const passwordInput = $('login-password');
@@ -88,6 +89,7 @@ let calendarView = 'week'; // 'week' | 'month'
 let shownDate = ''; // 이 날짜가 든 주나 달을 보여 준다. 비어 있으면 오늘
 let focusDate = ''; // 달력에서 방향키로 옮기거나 누른 위치
 let openDate = ''; // 선택 창을 연 날짜. 비어 있으면 닫힘
+let leaving = false; // 퇴장을 기록하는 중
 let savingPlan = false;
 let planNotice = null; // 선택 창의 안내. 창이 닫혀 있으면 입장 버튼 아래에 보인다
 let savingStart = false;
@@ -105,7 +107,7 @@ function deviceDay() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date());
 }
 
-const isBusy = () => pending !== null || savingPlan || savingStart;
+const isBusy = () => pending !== null || leaving || savingPlan || savingStart;
 
 function meetUrl() {
   const url = session?.meetUrl ?? '';
@@ -181,6 +183,9 @@ function myEntry() {
     .filter((e) => e.date === data.today && e.memberId === data.me)
     .sort((a, b) => a.time.localeCompare(b.time))[0] ?? null;
 }
+
+// 퇴장을 적을 내 입장 기록. 자정을 막 넘겼으면 어제 것일 수 있다
+const myLeaveEntry = () => (data && !isStale() ? leaveTarget(myself(), data) : null);
 
 // ── 렌더링 ──
 function el(tag, className, text) {
@@ -258,12 +263,24 @@ function renderEnter() {
   const hadFocus = document.activeElement === enterBtn;
   enterBtn.disabled = pending !== null;
   if (pending) pending.hadFocus ||= hadFocus;
+
+  const target = myLeaveEntry();
+  leaveBtn.hidden = !target || pending !== null;
+  // disabled로 바꾸면 키보드 포커스를 잃으므로 상태만 알리고 누름은 leave에서 막는다
+  leaveBtn.setAttribute('aria-disabled', String(isBusy()));
+  if (leaving) leaveBtn.textContent = '퇴장 기록 중…';
+  else leaveBtn.textContent = target?.leaveTime ? '퇴장 시각 다시 기록' : '퇴장';
 }
 
 function statusLines(view) {
   const lines = [];
   const entry = view === 'home' ? myEntry() : null;
   if (entry && !pending) lines.push({ text: `${entry.time.slice(0, 5)} 입장 기록됨`, kind: 'ok' });
+  const left = view === 'home' && !pending ? myLeaveEntry() : null;
+  if (left?.leaveTime) {
+    const day = left.date === data.today ? '' : `${shortDate(left.date)} `;
+    lines.push({ text: `${day}${left.leaveTime.slice(0, 5)} 퇴장 기록됨`, kind: 'ok' });
+  }
   if (notice) lines.push(notice);
   else if (authProgress) lines.push({ text: authProgress, kind: 'info' });
   else if (savingStart) lines.push({ text: '저장하고 있습니다.', kind: 'info' });
@@ -303,7 +320,19 @@ function dayColor(date) {
   return weekday(date) === '토' ? 'is-blue' : '';
 }
 
-const dayLabel = ({ status, time }) => `${STATES[status].label}${time && ` ${time}`}`;
+const dayLabel = ({ status, time, leaveTime }) => (
+  `${STATES[status].label}${time && ` ${time}`}${leaveTime && `–${leaveTime}`}`);
+
+// 지각도 참여라서 초록으로 쓰고 '(지각)'만 노랗게 한다
+const stateClass = (status) => `state-${status === 'late' ? 'ok' : status}`;
+
+function stateText(className, status, text) {
+  const node = el('span', className);
+  const [before, after] = text.split('(지각)');
+  node.append(before);
+  if (after !== undefined) node.append(el('span', `state-${status}`, '(지각)'), after);
+  return node;
+}
 
 function periodTitle(dates) {
   const [year, month, day] = dates[0].split('-').map(Number);
@@ -375,11 +404,15 @@ function dayButton(date, people, names, focusable) {
   const chips = el('span', 'chips');
   chips.append(...people.map((person) => {
     const { symbol, label } = STATES[person.status];
-    const chip = el('span', `chip state-${person.status}`);
+    const chip = el('span', `chip ${stateClass(person.status)}`);
     const full = el('span', 'chip-full', `${person.name}: `);
-    full.append(el('span', 'chip-state', isMonth ? label : dayLabel(person)));
+    full.append(stateText('chip-state', person.status, isMonth ? label : dayLabel(person)));
     chip.append(full);
-    if (isMonth) chip.append(el('span', 'chip-short', symbol + names.get(person.id)));
+    if (isMonth) {
+      const short = el('span', 'chip-short');
+      short.append(el('span', `state-${person.status}`, symbol), names.get(person.id));
+      chip.append(short);
+    }
     return chip;
   }));
   button.append(chips);
@@ -420,7 +453,8 @@ function renderDialog(dayStates) {
   const block = planBlock(myself(), date, data);
   const rows = dayStates(date).map((person) => {
     const row = el('li', '', `${person.name}: `);
-    row.append(el('span', `state-${person.status}`, dayLabel(person)));
+    row.append(stateText(stateClass(person.status), person.status, dayLabel(person)));
+    if (person.time && !person.leaveTime && date < data.today) row.append(el('span', 'empty', ' · 퇴장 미기록'));
     return row;
   });
   if (!rows.length && block) rows.push(el('li', 'empty', '기록이 없습니다'));
@@ -472,46 +506,69 @@ function renderPanels(view) {
   renderDialog(dayStates);
   if (!visible) return;
 
-  const people = summarize(data);
-  $('roster').replaceChildren(...rosterOf(data).map((member) => {
-    const row = el('li');
-    row.classList.toggle('is-me', member.id === data.me);
-    row.append(el('span', 'row-name', member.name), el('span', '', member.startTime));
-    return row;
-  }));
-  $('week-title').textContent = weekTitle(people.find((p) => p.id === data.me));
+  $('week-note').textContent = weekNote();
+  const people = new Map(summarize(data).map((person) => [person.id, person]));
+  const roster = rosterOf(data);
+  // 참여가 끝난 멤버도 정산할 벌금이 남았으면 맨 아래에 보여 준다
+  const ended = data.members.filter((m) => people.get(m.id)?.balance > 0 && !roster.includes(m));
   // 다시 그려도 펼쳐 둔 내역은 유지한다
-  const list = $('week-list');
+  const list = $('roster');
   const opened = new Set([...list.querySelectorAll('details[open]')].map((d) => d.dataset.id));
-  list.replaceChildren(...people.filter((p) => p.active || p.balance !== 0)
-    .map((person) => weekRow(person, opened.has(person.id))));
+  list.replaceChildren(...[...roster, ...ended]
+    .map((member) => rosterRow(member, people.get(member.id), opened.has(member.id))));
+
+  const { weeklyRequired, lateFee, absentFee } = data.settings;
+  $('rule-week').textContent = `주 ${weeklyRequired}회 참여(공휴일 제외), 1회 휴무 가능`;
+  $('rule-fine').textContent = `지각 ${won(lateFee)} / 결석 ${won(absentFee)}`;
 
   $('warning-list').replaceChildren(...data.warnings.map((text) => el('li', '', text)));
 }
 
-function weekTitle({ active, week, balance }) {
-  const count = active ? `이번 주 ${week.count}/${week.required}회` : '이번 주';
-  return `${count} · ${balance < 0 ? `미리 낸 금액 ${won(-balance)}` : `벌금 ${won(balance)}`}`;
+// 이번 주의 기간과 필수 횟수
+function weekNote() {
+  const week = weekStart(data.today);
+  const required = requiredCount({ id: '' }, week, data);
+  const reduced = data.settings.weeklyRequired - required;
+  return `이번 주 ${shortDate(week)}–${shortDate(addDays(week, 6))} · ${required}회 참여${reduced ? ` (공휴일 ${reduced}일 제외)` : ''}`;
 }
 
-function weekRow(person, open) {
+function weekStats({ count, required, late, absent, off }) {
+  const stats = el('ul', 'week-stats');
+  stats.append(...[
+    ['참석', `${count}/${required}회`, ''],
+    ['지각', `${late}회`, ''],
+    ['결석', `${absent}회`, absent ? 'state-absent' : ''],
+    ['개인휴무', `${off}회`, ''],
+  ].map(([label, value, className]) => {
+    const item = el('li', '', `${label} `);
+    item.append(el('span', className, value));
+    return item;
+  }));
+  return stats;
+}
+
+function rosterRow(member, { active, week, items, balance }, open) {
   const item = el('li');
-  item.classList.toggle('is-me', person.id === data.me);
-  const row = el('div', 'week-row');
+  item.classList.toggle('is-me', member.id === data.me);
+  const row = el('div', 'roster-row');
+  const fine = el('span', 'fine', '누적 벌금 ');
+  fine.append(el('strong', '', won(Math.max(0, balance)))); // 낸 돈이 더 많아도 0원으로 보인다
+  const ended = member.to && member.to < data.today;
   row.append(
-    el('span', 'row-name', person.name),
-    el('span', '', person.active ? `${person.week.count}/${person.week.required}회` : '종료'),
-    el('span', '', person.balance < 0 ? `미리 낸 금액 ${won(-person.balance)}` : won(person.balance)),
+    el('span', 'row-name', member.name),
+    el('span', 'row-start', ended ? '참여 종료' : `시작 ${member.startTime}`),
+    active ? weekStats(week) : el('span', 'week-stats'),
+    fine,
   );
   const details = el('details');
-  details.dataset.id = person.id;
+  details.dataset.id = member.id;
   details.open = open;
-  const summary = el('summary', '', '내역');
-  summary.setAttribute('aria-label', `${person.name} 벌금 내역`);
-  const items = el('ul', 'items');
-  items.append(...person.items.map(fineItem));
-  if (!person.items.length) items.append(el('li', '', '내역이 없습니다'));
-  details.append(summary, items);
+  const summary = el('summary', '', '벌금 내역');
+  summary.setAttribute('aria-label', `${member.name} 벌금 내역`);
+  const list = el('ul', 'items');
+  list.append(...items.map(fineItem));
+  if (!items.length) list.append(el('li', '', '내역이 없습니다'));
+  details.append(summary, list);
   item.append(row, details);
   return item;
 }
@@ -756,6 +813,7 @@ function settle() {
 async function savePlan(status) {
   if (savingPlan || pending || !openDate) return;
   const date = openDate;
+  if (leaving) needsReload = true; // 어느 응답이 최신 현황인지 알 수 없다
   const seq = ++requestSeq;
   savingPlan = true;
   planNotice = { text: '저장하고 있습니다.', kind: 'info' };
@@ -827,7 +885,7 @@ async function enter() {
     return;
   }
   // 저장 중인 일정이 있으면 어느 응답이 최신 현황인지 알 수 없어, 둘 다 끝난 뒤 다시 받는다
-  if (savingPlan) needsReload = true;
+  if (savingPlan || leaving) needsReload = true;
   const attempt = { slow: false, autoMove: true, hadFocus: false };
   const seq = ++requestSeq;
   const startedAt = performance.now();
@@ -880,6 +938,36 @@ async function enter() {
   settle();
 }
 
+// ── 퇴장 ──
+async function leave() {
+  if (isBusy() || !myLeaveEntry()) return;
+  const seq = ++requestSeq;
+  leaving = true;
+  notice = { text: '퇴장을 기록하고 있습니다.', kind: 'info' };
+  render();
+  try {
+    const { data: next } = await api.leave(session.token);
+    applyData(next, seq);
+    notice = null; // 이제 현황에서 기록을 보여 준다
+  } catch (error) {
+    if (error.code === 'AUTH_REQUIRED') {
+      // 그사이 보낸 다른 요청도 같은 답을 받으므로 거기서 처리한다
+      if (!pending && !savingPlan) expireSession(`퇴장이 기록되지 않았습니다. ${error.message}`);
+    } else {
+      notice = {
+        text: error.rejected
+          ? `퇴장이 기록되지 않았습니다. ${error.message}`
+          : '퇴장이 기록됐는지 확인하지 못했습니다. 퇴장 시각이 보이지 않으면 다시 눌러 주세요.',
+        kind: 'error',
+      };
+      needsReload = true;
+    }
+  }
+  leaving = false;
+  render();
+  settle();
+}
+
 function showDemoMove() {
   notice = { text: '체험 모드에서는 미트로 이동하지 않습니다.', kind: 'info' };
   render();
@@ -903,6 +991,7 @@ function openMeet() {
 
 // ── 이벤트 ──
 enterBtn.addEventListener('click', enter);
+leaveBtn.addEventListener('click', leave);
 
 meetFirst.addEventListener('click', (event) => {
   if (pending) pending.autoMove = false; // 이미 열었으니 이 탭까지 이동하지 않는다

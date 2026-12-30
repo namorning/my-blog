@@ -2,6 +2,7 @@
 // 달은 'YYYY-MM', 날짜는 'YYYY-MM-DD' 문자열이다. 입력을 바꾸지 않는다.
 import { addDays, isLate, memberEntries, weekStart } from './logic.js';
 
+const LEAVE_UNTIL = '06:00'; // 서버의 LEAVE_UNTIL과 같다
 const RELATIVE_DAYS = ['오늘', '내일', '모레', '글피'];
 
 // date가 든 주의 월요일부터 일요일까지
@@ -59,9 +60,17 @@ export function createDayLookup(data) {
         name: member.name,
         status: dayStatus(entry, findPlan(member, date, data), date, data),
         time: entry?.time.slice(0, 5) ?? '',
+        leaveTime: entry?.leaveTime?.slice(0, 5) ?? '',
       };
     })
     .filter(({ status }) => status);
+}
+
+// 퇴장을 기록할 내 입장. 자정을 넘겨 끝난 날도 기록할 수 있게 새벽에는 어제 입장까지 본다. 없으면 null
+export function leaveTarget(member, data) {
+  const entries = memberEntries(member, data);
+  const find = (date) => entries.find((e) => e.date === date) ?? null;
+  return find(data.today) ?? (data.time < LEAVE_UNTIL ? find(addDays(data.today, -1)) : null);
 }
 
 // 일정을 바꿀 수 없는 이유. 바꿀 수 있으면 ''. 최종 판단은 서버가 다시 한다
